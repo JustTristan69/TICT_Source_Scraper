@@ -128,7 +128,11 @@ COLLECTION_KEYWORDS = {
 
 
 def detect_target_collection(html: str, url: str = "") -> str:
-    """Guess which TICT collection a page belongs to, so users never have to pick one."""
+    """Guess which TICT collection a whole page/document belongs to.
+
+    Pages are treated as complete documents (no automatic section splitting),
+    so detection returns a document-level collection.
+    """
     soup = BeautifulSoup(html, "html.parser")
     declared = None
     node = soup.select_one("meta[name='tict:type'], meta[property='tict:type'], [data-tict-type]")
@@ -136,19 +140,15 @@ def detect_target_collection(html: str, url: str = "") -> str:
         declared = normalize_text(node.get("content") or node.get("data-tict-type"))
     if declared:
         lowered = declared.lower()
-        for candidate in TARGET_COLLECTIONS:
+        for candidate in ("categories", "branches", "courses"):
             if candidate.rstrip("s") in lowered or candidate in lowered:
                 return candidate
     path = urlparse(url).path.lower()
-    if re.search(r"(section|lesson|module|chapter)", path):
-        return "coursesSections"
     if re.search(r"/categories?(/|$)", path):
         return "categories"
     if re.search(r"/branches?(/|$)", path):
         return "branches"
     if '"@type"' in html and re.search(r'"@type"\s*:\s*"Course"', html):
-        return "courses"
-    if soup.select_one("[data-course-id], meta[name='tict:course_id']"):
         return "courses"
     if soup.select_one("[data-category-id], meta[name='tict:category_id']"):
         return "categories"
@@ -170,9 +170,7 @@ def derive_context(url: str, target_collection: str) -> Dict[str, str]:
                 if index + 1 < len(segments):
                     context[field] = segments[index + 1]
                     break
-    if target_collection == "coursesSections" and "course_id" not in context and len(segments) >= 2:
-        context["course_id"] = segments[-2]
-    elif target_collection == "courses" and "course_id" not in context and segments:
+    if target_collection == "courses" and "course_id" not in context and segments:
         context["course_id"] = segments[-1]
     return context
 
@@ -509,8 +507,9 @@ def extract_tict_payload(
 ) -> Dict[str, Any]:
     """Extract, enrich, and validate a TICT record payload from page HTML.
 
-    Uses universal extraction when selectors are absent, attaches full-page text
-    as `_full_text` (and `_extracted_sections` when applicable) for review/UI.
+    Uses universal extraction when selectors are absent and attaches complete
+    readable full-page text as `_full_text` for review/UI. Scraping stores whole
+    documents (no automatic section splitting into separate knowledge records).
     """
     if target_collection not in RECORD_MODELS:
         raise ValueError(f"Unsupported TICT collection: {target_collection}")
@@ -521,13 +520,11 @@ def extract_tict_payload(
     is_universal = not selectors or not any(selectors.values())
     
     if target_collection == "courses" and is_universal:
-        extracted = _universal_extract_course_and_sections(soup, context.get("url", ""))
-        title = extracted["title"]
-        body = extracted["body"]
-        sections = extracted["sections"]
-        
+        title = _universal_title(soup, context.get("url", ""))
+        body = _universal_body(soup)
+
         course_id = context.get("course_id") or slugify(title)
-        # Store full content in summary for courses (schema allows summary, not body)
+        # Store full page content in summary for courses (whole document, no section splitting).
         full_summary = body if body else (_universal_description(soup) or "")
         payload = {
             "course_id": course_id,
@@ -535,7 +532,6 @@ def extract_tict_payload(
             "category_id": context.get("category_id") or "",
             "branch_id": context.get("branch_id") or "",
             "summary": full_summary,
-            "_extracted_sections": sections,
         }
         payload["content_hash"] = _record_hash(payload)
     elif target_collection == "coursesSections" and is_universal:
@@ -622,7 +618,7 @@ def extract_tict_payload(
                 "body": body,
                 "order": order,
             }
-    # Remove internal fields before validation
+    # Attach complete readable page text for review/UI (internal, stripped before approval storage).
     extracted_sections = payload.pop("_extracted_sections", None)
     full_text = extract_full_page_text(html, context.get("url", ""))
     validated = validate_tict_record(target_collection, payload)
