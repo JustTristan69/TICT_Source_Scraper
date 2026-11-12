@@ -1,0 +1,869 @@
+/**
+ * TICT Knowledge Database - Frontend application script.
+ *
+ * Responsibilities:
+ * - Maintain lightweight client-side UI state (active page, caches, filters/pagination).
+ * - Provide rendering helpers for badges, dialogs, and paginated listings.
+ * - Communicate with the backend REST API.
+ * - Render dashboard, sources, scraping history, review center, and knowledge views.
+ */
+
+const state = {
+  page: 'dashboard',
+  sources: [],
+  proposals: [],
+  visible: {},
+  searches: { sources: '', runs: '', review_source: '', review_content: '', knowledge: '' },
+  knowledgeCategories: [],
+};
+const allowedCollections = ['categories', 'branches', 'courses', 'coursesSections'];
+const categoryPalette = ['cat-teal', 'cat-indigo', 'cat-amber', 'cat-rose', 'cat-cyan', 'cat-emerald', 'cat-violet', 'cat-orange'];
+
+/** Return a stable palette class for a category identifier. */
+function categoryClass(categoryId) {
+  if (!categoryId) return 'cat-none';
+  let hash = 0;
+  const key = String(categoryId);
+  for (let i = 0; i < key.length; i++) hash = ((hash << 5) - hash) + key.charCodeAt(i);
+  return categoryPalette[Math.abs(hash) % categoryPalette.length];
+}
+
+/** Render a colored badge for a category identifier. */
+function categoryBadge(categoryId) {
+  const label = categoryId ? String(categoryId) : '—';
+  return `<span class="badge category-badge ${categoryClass(categoryId)}">${escapeHtml(label)}</span>`;
+}
+
+/** Reset client-side pagination window for a listing key. */
+function resetVisible(key) { state.visible[key] = 10; }
+
+
+const collectionStyles = {
+  categories: { cls: 'col-categories', label: 'Categories' },
+  branches: { cls: 'col-branches', label: 'Branches' },
+  courses: { cls: 'col-courses', label: 'Courses' },
+  coursesSections: { cls: 'col-coursessections', label: 'Sections' },
+};
+
+/** Render a colored badge for a target collection. */
+function collectionBadge(collection) {
+  const key = String(collection || '');
+  const meta = collectionStyles[key] || { cls: 'col-default', label: key || '—' };
+  return `<span class="badge collection-badge ${meta.cls}">${escapeHtml(meta.label || key)}</span>`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Icons and UI primitives                                                    */
+/* -------------------------------------------------------------------------- */
+
+const iconShapes = {
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
+  sources: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
+  history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  review: '<path d="M9 5h10v16H5V5h2"/><path d="M9 3h6v4H9zM8 13l2 2 4-4"/>',
+  knowledge: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/>',
+  refresh: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2"/>',
+  category: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8M8 10h6"/>',
+  branch: '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="8" cy="19" r="2"/><path d="M8 5h4a4 4 0 0 1 4 4v2M8 17v-4a4 4 0 0 1 4-4h4"/>',
+  course: '<path d="m3 8 9-5 9 5-9 5zM6 10v6c3 3 9 3 12 0v-6M21 8v7"/>',
+  sections: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>',
+  enabled: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>',
+  disable: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+  pending: '<path d="M12 8v4l2.5 2"/><circle cx="12" cy="12" r="9"/>',
+  new: '<path d="M12 5v14M5 12h14"/>',
+  updated: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2"/>',
+  conflict: '<path d="M12 3 2.8 20h18.4z"/><path d="M12 9v4M12 17h.01"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
+  view: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>',
+  text: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
+  play: '<path d="m8 5 11 7-11 7z"/>',
+  edit: '<path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/>',
+  toggle: '<path d="M8 5H6a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h2M16 5h2a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-2"/><circle cx="9" cy="12" r="3"/><circle cx="15" cy="12" r="3"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3"/>',
+};
+
+function icon(name, size = 20) {
+  const shape = iconShapes[name] || iconShapes.knowledge;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
+}
+
+document.querySelectorAll('.nav-icon[data-icon]').forEach((element) => {
+  element.innerHTML = icon(element.dataset.icon);
+});
+document.querySelectorAll('[data-icon="refresh"]').forEach((element) => {
+  element.innerHTML = icon('refresh', 17);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Error/formatting helpers                                                   */
+/* -------------------------------------------------------------------------- */
+
+function formatError(detail) {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item) => {
+      const field = Array.isArray(item.loc) ? item.loc.filter((part) => part !== 'body').join('.') : null;
+      return field ? `${field}: ${item.msg || JSON.stringify(item)}` : (item.msg || JSON.stringify(item));
+    }).join(' · ');
+  }
+  if (detail && typeof detail === 'object') return detail.msg || JSON.stringify(detail);
+  return 'Request failed';
+}
+
+/* -------------------------------------------------------------------------- */
+/* API client                                                                 */
+/* -------------------------------------------------------------------------- */
+
+const api = {
+  async request(url, options = {}) {
+    const response = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(formatError(body.detail));
+    return body;
+  },
+  get(url) { return this.request(url); },
+  post(url, payload = {}) {
+    return this.request(url, { method: 'POST', body: JSON.stringify(payload) });
+  },
+  put(url, payload) {
+    return this.request(url, { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  delete(url) { return this.request(url, { method: 'DELETE' }); },
+};
+
+/* -------------------------------------------------------------------------- */
+/* Page routing and rendering                                                 */
+/* -------------------------------------------------------------------------- */
+
+const pageMap = Object.fromEntries(
+  ['dashboard', 'sources', 'history', 'review', 'knowledge']
+    .map((key) => [key, document.getElementById(`${key}-page`)]),
+);
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+}
+
+function formatDate(value) {
+  if (!value) return 'Not available';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? escapeHtml(value) : date.toLocaleString();
+}
+
+function badge(value) {
+  const safe = escapeHtml(value || 'unknown');
+  return `<span class="badge ${safe.toLowerCase()}">${safe}</span>`;
+}
+
+function comparisonPanel(heading, record, comparisonRecord) {
+  const keys = new Set([
+    ...Object.keys(comparisonRecord || {}),
+    ...Object.keys(record || {}),
+  ]);
+  const fields = [...keys]
+    .filter((key) => key !== 'id' && key !== 'target_collection')
+    .map((key) => {
+      const current = record?.[key];
+      const compared = comparisonRecord?.[key];
+      const changed = JSON.stringify(current) !== JSON.stringify(compared);
+      const value = current === undefined ? '—' : JSON.stringify(current);
+      return `<div class="comparison-field ${changed ? 'diff-highlight' : ''}">
+        <strong>${escapeHtml(key)}</strong><span>${escapeHtml(value)}</span>
+      </div>`;
+    }).join('');
+  return `<div class="compare-box"><h4>${heading}</h4>${fields || '<p>—</p>'}</div>`;
+}
+
+function notify(message, type = 'success') {
+  const toast = document.createElement('div');
+  toast.textContent = message;
+  Object.assign(toast.style, {
+    position: 'fixed', right: '20px', bottom: '20px', padding: '12px 16px',
+    borderRadius: '10px', color: '#fff', zIndex: '20',
+    background: type === 'error' ? '#ef4444' : '#10b981',
+  });
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 3000);
+}
+
+/** Ensure a listing has a valid visible count within [step, total]. */
+function ensureVisible(key, total, step = 10) {
+  if (!state.visible[key] || state.visible[key] < step) state.visible[key] = step;
+  if (state.visible[key] > total) state.visible[key] = total || step;
+  return state.visible[key];
+}
+
+/** Render a 'Load more' control when additional items are available. */
+function loadMoreControl(key, shown, total, label = 'items') {
+  if (shown >= total) return '';
+  const next = Math.min(10, total - shown);
+  return `<div class="load-more-wrap"><button class="secondary-btn load-more-btn" data-load-more="${key}">Load more (${next} more, ${shown} of ${total} ${label})</button></div>`;
+}
+
+/** Bind click handlers for load-more controls within a container. */
+function bindLoadMore(container, rerender) {
+  container.querySelectorAll('[data-load-more]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.loadMore;
+      state.visible[key] = (state.visible[key] || 10) + 10;
+      rerender();
+    });
+  });
+}
+
+function showPage(name) {
+  state.page = name;
+  document.querySelectorAll('.nav-item').forEach((button) => {
+    button.classList.toggle('active', button.dataset.page === name);
+  });
+  document.querySelectorAll('.page').forEach((page) => page.classList.remove('active'));
+  pageMap[name].classList.add('active');
+  document.getElementById('page-title').textContent = {
+    dashboard: 'Dashboard', sources: 'Sources', history: 'Scraping History',
+    review: 'Review Center', knowledge: 'Knowledge Database',
+  }[name];
+  renderPage(name);
+}
+
+function renderPage(name) {
+  if (name === 'dashboard') renderDashboard();
+  if (name === 'sources') renderSources();
+  if (name === 'history') renderHistory();
+  if (name === 'review') renderReview();
+  if (name === 'knowledge') renderKnowledge();
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page renderers                                                             */
+/* -------------------------------------------------------------------------- */
+
+async function renderDashboard() {
+  const container = pageMap.dashboard;
+  container.innerHTML = '<div class="panel">Loading dashboard…</div>';
+  try {
+    const stats = await api.get('/api/dashboard/stats');
+    const counts = stats.collections;
+    const totalKnowledge = Object.values(counts).reduce((total, count) => total + count, 0);
+    container.innerHTML = `
+      <section class="dashboard-intro">
+        <div><span class="eyebrow">TICT OVERVIEW</span><h3>Welcome back</h3><p>Review your knowledge, sources, and proposed changes at a glance.</p></div>
+        <div class="intro-mark">${icon('knowledge', 25)}</div>
+      </section>
+      <div class="overview-grid">
+        <article class="stat-card">
+          <div class="stat-card-top"><span class="stat-icon">${icon('knowledge')}</span><span class="label">Knowledge items</span></div>
+          <div class="value">${totalKnowledge}</div>
+          <div class="stat-caption">${counts.courses} courses · ${counts.coursesSections} sections</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-card-top"><span class="stat-icon is-green">${icon('sources')}</span><span class="label">Active sources</span></div>
+          <div class="value">${stats.active_sources}<span class="value-suffix"> / ${stats.total_sources}</span></div>
+          <div class="stat-caption">${stats.pending_source_proposals} source requests awaiting approval</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-card-top"><span class="stat-icon is-orange">${icon('pending')}</span><span class="label">Pending review</span></div>
+          <div class="value">${stats.pending_proposals}</div>
+          <div class="stat-caption">${stats.new_proposals} new · ${stats.updated_proposals} updated · ${stats.conflicts} conflicts</div>
+        </article>
+      </div>
+      <section class="panel compact-overview">
+        <div class="compact-overview-heading"><span class="summary-icon">${icon('category')}</span><div><h3>Knowledge by type</h3><p>Approved items in the TICT database</p></div></div>
+        <div class="type-counts">
+          <div><span>Categories</span><strong>${counts.categories}</strong></div>
+          <div><span>Branches</span><strong>${counts.branches}</strong></div>
+          <div><span>Courses</span><strong>${counts.courses}</strong></div>
+          <div><span>Course sections</span><strong>${counts.coursesSections}</strong></div>
+        </div>
+      </section>
+      <div class="dashboard-bottom">
+        <article class="panel summary-panel"><span class="summary-icon">${icon('history')}</span>
+          <div><h3>Scraping history</h3><p>${stats.total_scraping_runs} runs completed</p></div>
+        </article>
+        <article class="panel summary-panel"><span class="summary-icon">${icon('pending')}</span>
+          <div><h3>Latest scrape</h3><p>${stats.last_scraping_execution ? formatDate(stats.last_scraping_execution.started_at) : 'No runs yet'}</p></div>
+        </article>
+      </div>`;
+  } catch (error) {
+    container.innerHTML = `<div class="panel">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Forms, content extraction, and dialogs                                     */
+/* -------------------------------------------------------------------------- */
+
+function readSourceForm(form) {
+  const data = new FormData(form);
+  const source = {
+    name: data.get('name'),
+    url: data.get('url'),
+    enabled: true,
+  };
+  return source;
+}
+
+function editableSource(source, overrides = {}) {
+  const values = {
+    name: source.name,
+    url: source.url,
+    enabled: source.enabled,
+  };
+  return { ...values, ...overrides };
+}
+
+function extractTextFromHtml(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  // Remove script, style, and other non-content tags
+  doc.querySelectorAll('script, style, noscript, iframe, nav, header, footer, aside, form').forEach(el => el.remove());
+  return doc.body?.innerText?.trim() || doc.documentElement?.innerText?.trim() || '';
+}
+
+function getFullTextFromScrape(data) {
+  const scraped = data.scraped || data.scraped_payload || data.proposal?.payload || {};
+  const run = data.run || {};
+  if (scraped._full_text && String(scraped._full_text).trim()) return String(scraped._full_text).trim();
+  const runScraped = run?.scraped_payload || {};
+  if (runScraped._full_text && String(runScraped._full_text).trim()) return String(runScraped._full_text).trim();
+  const raw = runScraped._raw_html || runScraped.raw_html || scraped._raw_html;
+  if (raw) {
+    const text = extractTextFromHtml(raw);
+    if (text) return text;
+  }
+  const parts = ['body', 'summary', 'description']
+    .map((k) => scraped[k] || runScraped[k])
+    .filter((v) => v && String(v).trim());
+  return parts.join('\n\n');
+}
+
+function openContentDialog(title, meta, bodyHtml) {
+  document.getElementById('scraped-content-title').textContent = title;
+  document.getElementById('scraped-content-meta').textContent = meta || '';
+  document.getElementById('scraped-content-body').innerHTML = bodyHtml;
+  const dialog = document.getElementById('scraped-content-dialog');
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else notify('This browser does not support the content dialog.', 'error');
+}
+
+function showSourceInfo(data) {
+  const scraped = data.scraped || data.scraped_payload || data.proposal?.payload;
+  const run = data.run;
+  const sourceName = data.source_name || 'Source';
+  const sourceUrl = data.source_url || '';
+  if (!scraped) {
+    notify('No scraped content is available.', 'error');
+    return;
+  }
+  const title = scraped.title || scraped.name || 'Source info';
+  const meta = `${sourceName} · ${sourceUrl} · ${formatDate(run?.completed_at || run?.started_at)}`;
+  const fields = [
+    ['Title', scraped.title || scraped.name || '—'],
+    ['Source', sourceName],
+    ['URL', sourceUrl],
+    ['Scraped at', formatDate(run?.completed_at || run?.started_at)],
+    ['Status', run?.status || '—'],
+    ['Items found', run?.items_found ?? '—'],
+    ['Items processed', run?.items_processed ?? '—'],
+  ];
+  const infoGrid = fields.map(([k, v]) => `<div class="comparison-field"><strong>${escapeHtml(k)}</strong><span>${escapeHtml(v)}</span></div>`).join('');
+  const otherFields = Object.fromEntries(
+    Object.entries(scraped).filter(([key]) => !['summary', 'body', 'description', '_raw_html', '_full_text'].includes(key)),
+  );
+  const summaryPreview = scraped.summary ? `<section class="scraped-field"><h3>Summary (preview)</h3><div class="scraped-text">${escapeHtml(String(scraped.summary).slice(0, 800))}${String(scraped.summary).length > 800 ? '…' : ''}</div></section>` : '';
+  const bodyHtml = `<section class="scraped-field"><h3>Scrape details</h3>${infoGrid}</section>${summaryPreview}<details class="scraped-metadata"><summary>Extracted fields (JSON)</summary><pre>${escapeHtml(JSON.stringify(otherFields, null, 2))}</pre></details>`;
+  openContentDialog(title, meta, bodyHtml);
+}
+
+function showFullText(data) {
+  const scraped = data.scraped || data.scraped_payload || data.proposal?.payload;
+  const run = data.run;
+  const sourceName = data.source_name || 'Source';
+  const sourceUrl = data.source_url || '';
+  if (!scraped) {
+    notify('No scraped content is available.', 'error');
+    return;
+  }
+  const title = scraped.title || scraped.name || 'Full text';
+  const meta = `${sourceName} · ${sourceUrl} · ${formatDate(run?.completed_at || run?.started_at)}`;
+  const fullText = getFullTextFromScrape(data);
+  if (!fullText) {
+    notify('No text content is available for this source.', 'error');
+    return;
+  }
+  const bodyHtml = `<section class="scraped-field"><h3>Full text content</h3><div class="scraped-text" style="white-space: pre-wrap; font-family: inherit;">${escapeHtml(fullText)}</div></section>`;
+  openContentDialog(title, meta, bodyHtml);
+}
+
+function showScrapedContent(data) {
+  // Backwards-compatible default used by history/review flows
+  showSourceInfo(data);
+}
+
+function showVersionHistory(recordTitle, versions) {
+  if (!versions || !versions.length) {
+    openContentDialog('Version history', recordTitle, '<div class="empty-state">No version history is available for this record.</div>');
+    return;
+  }
+  const bodyHtml = versions.map((version) => {
+    const snapshot = version.snapshot || {};
+    const entries = Object.entries(snapshot).filter(([k]) => k !== 'id' && k !== '_id');
+    const fields = entries.map(([k, v]) => {
+      const value = typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v ?? '');
+      return `<div class="comparison-field"><strong>${escapeHtml(k)}</strong><span>${escapeHtml(value || '—')}</span></div>`;
+    }).join('');
+    return `<section class="scraped-field version-card">
+      <div class="panel-heading"><div><h3>Version ${escapeHtml(version.version_number ?? '?')}</h3><p class="muted">Approved ${formatDate(version.approved_at)}</p></div></div>
+      ${fields || '<p class="muted">No snapshot fields available.</p>'}
+    </section>`;
+  }).join('');
+  openContentDialog('Version history', `${recordTitle} · ${versions.length} version${versions.length === 1 ? '' : 's'}`, `<div class="version-history">${bodyHtml}</div>`);
+}
+
+document.getElementById('close-content-dialog').addEventListener('click', () => {
+  document.getElementById('scraped-content-dialog').close();
+});
+
+async function renderSources() {
+  const container = pageMap.sources;
+  container.innerHTML = '<div class="panel">Loading sources…</div>';
+  try {
+    const sources = (await api.get('/api/sources')).map((source) => ({
+      ...source,
+      enabled: source.enabled ?? source.active ?? true,
+    }));
+    state.sources = sources;
+    const query = (state.searches.sources || '').trim().toLowerCase();
+    const filtered = query ? sources.filter((s) => [s.name, s.url, s.enabled ? 'enabled' : 'disabled', s.last_scraped_at].filter(Boolean).some((v) => String(v).toLowerCase().includes(query))) : sources;
+    const shown = ensureVisible('sources', filtered.length, 10);
+    const rows = filtered.slice(0, shown).map((source) => `
+      <tr>
+        <td><div class="source-name-cell"><span class="source-avatar">${icon('globe', 19)}</span><div><strong>${escapeHtml(source.name)}</strong></div></div></td>
+        <td><a class="source-url" href="${escapeHtml(source.url)}" target="_blank" rel="noreferrer" title="${escapeHtml(source.url)}">${escapeHtml(source.url)}</a></td>
+        <td><span class="source-status ${source.enabled ? 'is-enabled' : 'is-disabled'}"><span></span>${source.enabled ? 'Enabled' : 'Disabled'}</span></td>
+        <td>${formatDate(source.last_scraped_at)}</td>
+        <td><div class="source-actions">
+          <button class="action-btn info-action" data-source-action="info" data-id="${escapeHtml(source.id)}" title="Info" aria-label="Info">${icon('info', 16)}</button>
+          <button class="action-btn text-action" data-source-action="fulltext" data-id="${escapeHtml(source.id)}" title="Full text" aria-label="Full text">${icon('text', 16)}</button>
+          <button class="action-btn scrape-action" data-source-action="scrape" data-id="${escapeHtml(source.id)}" ${!source.enabled ? 'disabled' : ''} title="Scrape" aria-label="Scrape">${icon('play', 16)}</button>
+          <button class="action-btn edit-action" data-source-action="edit" data-id="${escapeHtml(source.id)}" title="Edit" aria-label="Edit">${icon('edit', 16)}</button>
+          <button class="action-btn toggle-action ${source.enabled ? 'is-on' : 'is-off'}" data-source-action="toggle" data-id="${escapeHtml(source.id)}" title="${source.enabled ? 'Disable this source' : 'Enable this source'}" aria-label="${source.enabled ? 'Disable source' : 'Enable source'}">${icon(source.enabled ? 'disable' : 'enabled', 16)}</button>
+          <button class="action-btn delete-action" data-source-action="delete" data-id="${escapeHtml(source.id)}" title="Delete" aria-label="Delete">${icon('trash', 16)}</button>
+        </div></td>
+      </tr>`).join('');
+    container.innerHTML = `
+      <div class="panel sources-panel"><div class="panel-heading"><div><h3>Configured Sources</h3><p>Manage approved websites and view the latest extracted content.</p></div><div class="source-heading-actions"><span class="source-count">${filtered.length}${filtered.length !== sources.length ? ` / ${sources.length}` : ''} sources</span><button id="show-source-form" class="primary-btn">${icon('new', 16)} Add source</button></div></div>
+        <div class="listing-toolbar"><label class="listing-search">Search sources<input id="sources-search" type="search" placeholder="Search by name, URL, status..." value="${escapeHtml(state.searches.sources || '')}" /></label></div>
+        <div class="table-wrap">
+        <table><thead><tr><th>Source</th><th>Website</th><th>Status</th><th>Last scraped</th><th>Actions</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="5"><div class="empty-state">${sources.length ? 'No sources match this search.' : 'No approved sources yet.'}</div></td></tr>`}</tbody></table>
+      </div>${loadMoreControl('sources', shown, filtered.length, 'sources')}</div>
+      <div id="source-form-panel" class="panel" hidden>
+        <div class="panel-heading"><div><h3>Add Source</h3><p>Just give it a name and a URL. The scraper automatically extracts all content and creates review proposals.</p></div><button id="hide-source-form" class="secondary-btn" type="button">Cancel</button></div>
+        <form id="source-form" class="source-form">
+          <div class="grid two-columns">
+            <label>Name<input name="name" required /></label>
+            <label>URL<input name="url" type="url" required /></label>
+          </div>
+          <div class="button-row">
+            <button type="submit" class="primary-btn">Submit for approval</button>
+          </div>
+        </form>
+      </div>
+      `;
+
+    const searchInput = container.querySelector('#sources-search');
+    if (searchInput) {
+      searchInput.addEventListener('input', () => { state.searches.sources = searchInput.value; resetVisible('sources'); renderSources(); });
+      searchInput.focus();
+      searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+    }
+    const formPanel = container.querySelector('#source-form-panel');
+    const form = container.querySelector('#source-form');
+    container.querySelector('#show-source-form').addEventListener('click', () => {
+      formPanel.hidden = false;
+      formPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      form.elements.name.focus();
+    });
+    container.querySelector('#hide-source-form').addEventListener('click', () => {
+      formPanel.hidden = true;
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        await api.post('/api/sources', readSourceForm(form));
+        notify('Source submitted for approval. It will be available for scraping after approval.');
+        renderSources();
+      } catch (error) { notify(error.message, 'error'); }
+    });
+    bindLoadMore(container, renderSources);
+    container.querySelectorAll('[data-source-action]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const source = state.sources.find((item) => item.id === button.dataset.id);
+        if (!source) return;
+        const action = button.dataset.sourceAction;
+        try {
+          if (action === 'scrape') {
+            const result = await api.post(`/api/sources/${source.id}/scrape`);
+            notify(`Scrape completed: ${result.proposal.change_type} ${result.proposal.target_collection}.`);
+            showFullText({
+              source_name: source.name,
+              source_url: source.url,
+              run: result.run,
+              scraped: result.scraped,
+            });
+          } else if (action === 'info' || action === 'fulltext') {
+            try {
+              const result = await api.get(`/api/sources/${source.id}/latest-scrape`);
+              if (action === 'info') showSourceInfo(result);
+              else showFullText(result);
+            } catch (viewError) {
+              notify('No stored scrape yet. Click "Scrape" first.', 'error');
+            }
+          } else if (action === 'delete') {
+            if (!confirm(`Delete source "${source.name}"?`)) return;
+            await api.delete(`/api/sources/${source.id}`);
+            notify('Source deleted.');
+          } else if (action === 'toggle') {
+            await api.put(`/api/sources/${source.id}`, editableSource(source, { enabled: !source.enabled }));
+            notify(`Source ${source.enabled ? 'disabled' : 'enabled'}.`);
+          } else if (action === 'edit') {
+            const name = prompt('Source name:', source.name);
+            if (name === null) return;
+            const url = prompt('Source URL:', source.url);
+            if (url === null) return;
+            await api.put(`/api/sources/${source.id}`, editableSource(source, { name, url }));
+            notify('Source updated.');
+          }
+          renderSources();
+        } catch (error) { notify(error.message, 'error'); }
+      });
+    });
+  } catch (error) {
+    container.innerHTML = `<div class="panel">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function renderHistory() {
+  const container = pageMap.history;
+  container.innerHTML = '<div class="panel">Loading history…</div>';
+  try {
+    const runs = await api.get('/api/scraping-runs');
+    const query = (state.searches.runs || '').trim().toLowerCase();
+    const filtered = query ? runs.filter((run) => [run.source_name, run.status, (run.errors || []).join(' '), run.started_at, run.completed_at].filter(Boolean).some((v) => String(v).toLowerCase().includes(query))) : runs;
+    const shown = ensureVisible('runs', filtered.length, 10);
+    const rows = filtered.slice(0, shown).map((run) => `<tr>
+      <td>${escapeHtml(run.source_name)}</td><td>${formatDate(run.started_at)}</td>
+      <td>${formatDate(run.completed_at)}</td><td>${badge(run.status)}</td>
+      <td>${run.items_found}</td><td>${run.items_processed}</td>
+      <td>${escapeHtml((run.errors || []).join('; ') || 'None')}</td>
+      <td><button class="action-btn content-action" data-run-content="${escapeHtml(run.id)}" ${!run.scraped_payload && !run.proposal_id ? 'disabled' : ''}>${icon('view', 15)}<span>View content</span></button></td>
+    </tr>`).join('');
+    container.innerHTML = `<div class="panel"><div class="panel-heading"><div><h3>Scraping History</h3><p>Recent scraping runs and stored results.</p></div><span class="source-count">${filtered.length}${filtered.length !== runs.length ? ` / ${runs.length}` : ''} runs</span></div>
+      <div class="listing-toolbar"><label class="listing-search">Search runs<input id="runs-search" type="search" placeholder="Search by source, status, errors..." value="${escapeHtml(state.searches.runs || '')}" /></label></div>
+      <div class="table-wrap">
+      <table><thead><tr><th>Source</th><th>Started</th><th>Completed</th><th>Status</th><th>Found</th><th>Processed</th><th>Errors</th><th>Content</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="8"><div class="empty-state">${runs.length ? 'No runs match this search.' : 'No runs yet.'}</div></td></tr>`}</tbody></table></div>${loadMoreControl('runs', shown, filtered.length, 'runs')}</div>`;
+    const searchInput = container.querySelector('#runs-search');
+    if (searchInput) {
+      searchInput.addEventListener('input', () => { state.searches.runs = searchInput.value; resetVisible('runs'); renderHistory(); });
+      searchInput.focus();
+      searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+    }
+    bindLoadMore(container, renderHistory);
+    container.querySelectorAll('[data-run-content]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        try {
+          const run = await api.get(`/api/scraping-runs/${button.dataset.runContent}`);
+          showScrapedContent(run);
+        } catch (error) { notify(error.message, 'error'); }
+      });
+    });
+  } catch (error) { container.innerHTML = `<div class="panel">${escapeHtml(error.message)}</div>`; }
+}
+
+async function renderReview() {
+  const container = pageMap.review;
+  container.innerHTML = '<div class="panel">Loading proposals…</div>';
+  try {
+    const [proposals, sourceProposals] = await Promise.all([
+      api.get('/api/proposals'),
+      api.get('/api/source-proposals'),
+    ]);
+    const detailed = await Promise.all(proposals.map((item) => api.get(`/api/proposals/${item.id}`)));
+    state.proposals = detailed;
+
+    const pendingSourceRequestsAll = sourceProposals.filter((item) => item.status === 'pending');
+    const pendingProposalsAll = detailed.filter((item) => item.status === 'pending');
+    const sourceQuery = (state.searches.review_source || '').trim().toLowerCase();
+    const contentQuery = (state.searches.review_content || '').trim().toLowerCase();
+    const pendingSourceRequests = sourceQuery ? pendingSourceRequestsAll.filter((p) => [p.payload?.name, p.payload?.url, p.status, p.detected_at].filter(Boolean).some((v) => String(v).toLowerCase().includes(sourceQuery))) : pendingSourceRequestsAll;
+    const pendingProposals = contentQuery ? pendingProposalsAll.filter((p) => {
+      const payload = p.payload || {};
+      return [payload.title, payload.name, payload.summary, payload.description, payload.body, payload.category_id, p.target_collection, p.change_type, p.status, p.reason, p.source_name].filter(Boolean).some((v) => String(v).toLowerCase().includes(contentQuery));
+    }) : pendingProposalsAll;
+
+    const sourceRequestCard = (proposal) => `
+      <div class="review-card is-pending">
+        <div class="review-card-head">
+          <div><strong>${escapeHtml(proposal.payload.name)}</strong>
+          <a class="review-url" href="${escapeHtml(proposal.payload.url)}" target="_blank" rel="noreferrer">${escapeHtml(proposal.payload.url)}</a></div>
+          ${badge(proposal.status)}
+        </div>
+        <div class="review-card-foot">
+          <span class="muted">Submitted ${formatDate(proposal.detected_at)}</span>
+          <span class="review-actions">
+            <button class="action-btn approve" data-source-proposal-action="approve" data-id="${escapeHtml(proposal.id)}">Approve</button>
+            <button class="action-btn reject" data-source-proposal-action="reject" data-id="${escapeHtml(proposal.id)}">Reject</button>
+          </span>
+        </div>
+      </div>`;
+
+    const proposalCard = (proposal) => {
+      const canApprove = ['new', 'updated'].includes(proposal.change_type);
+      const payload = proposal.payload || {};
+      const cat = payload.category_id ? ` ${categoryBadge(payload.category_id)}` : '';
+      return `
+      <div class="review-card is-pending ${payload.category_id ? categoryClass(payload.category_id) : ''}">
+        <div class="review-card-head">
+          <div>
+            <strong>${escapeHtml(payload.title || payload.name || 'TICT record')}</strong>
+            <div class="review-meta">${collectionBadge(proposal.target_collection)} <span class="meta-sep">·</span> ${formatDate(proposal.detected_at)}
+            ${proposal.source_url ? ` · <a href="${escapeHtml(proposal.source_url)}" target="_blank" rel="noreferrer">${escapeHtml(proposal.source_name || 'source')}</a>` : ''}</div>
+          </div>
+          <span>${badge(proposal.change_type)}${cat}${badge(proposal.status)}</span>
+        </div>
+        ${(() => {
+          const text = String(payload.summary || payload.description || payload.body || '');
+          if (!text) return '';
+          const escaped = escapeHtml(text);
+          return `<details class="review-content"><summary>Show full content (${text.length.toLocaleString()} characters)</summary><div class="review-fulltext">${escaped}</div></details>`;
+        })()}
+        <details class="review-compare">
+          <summary>Compare with existing record</summary>
+          <p class="muted">${escapeHtml(proposal.reason || '')}</p>
+          <div class="review-detail">
+            ${comparisonPanel('Existing', proposal.existing_record, payload)}
+            ${comparisonPanel('Proposed', payload, proposal.existing_record)}
+          </div>
+        </details>
+        <div class="review-card-foot">
+          <span class="muted">${canApprove ? 'Approving applies this change to the knowledge database.' : 'This change type cannot be applied automatically.'}</span>
+          <span class="review-actions">
+            <button class="action-btn approve" data-proposal-action="approve" data-id="${escapeHtml(proposal.id)}" ${!canApprove ? 'disabled' : ''}>Approve</button>
+            <button class="action-btn reject" data-proposal-action="reject" data-id="${escapeHtml(proposal.id)}">Reject</button>
+            <button class="action-btn defer" data-proposal-action="defer" data-id="${escapeHtml(proposal.id)}">Defer</button>
+          </span>
+        </div>
+      </div>`;
+    };
+
+    const approvableContent = pendingProposalsAll.filter((item) => ['new', 'updated'].includes(item.change_type));
+    const shownSource = ensureVisible('review_source', pendingSourceRequests.length, 10);
+    const shownContent = ensureVisible('review_content', pendingProposals.length, 10);
+    container.innerHTML = `
+      <div class="review-toolbar panel">
+        <div>
+          <span class="eyebrow">REVIEW CENTER</span>
+          <h3>Pending requests</h3>
+          <p class="muted">${pendingSourceRequestsAll.length} source request(s) · ${pendingProposalsAll.length} content change(s). Nothing is added until approved.</p>
+        </div>
+      </div>
+
+      <section class="panel review-section">
+        <div class="panel-heading">
+          <div><h3>Source requests</h3><p>New source submissions awaiting approval.</p></div>
+          <div class="source-heading-actions">
+            <span class="source-count">${pendingSourceRequests.length}${pendingSourceRequests.length !== pendingSourceRequestsAll.length ? ` / ${pendingSourceRequestsAll.length}` : ''} pending</span>
+            <button id="approve-all-source-requests" class="primary-btn" ${pendingSourceRequestsAll.length ? '' : 'disabled'}>Approve all requests</button>
+          </div>
+        </div>
+        <div class="listing-toolbar"><label class="listing-search">Search requests<input id="review-source-search" type="search" placeholder="Search by name or URL..." value="${escapeHtml(state.searches.review_source || '')}" /></label></div>
+        ${pendingSourceRequests.slice(0, shownSource).map(sourceRequestCard).join('') || `<div class="empty-state">${pendingSourceRequestsAll.length ? 'No source requests match this search.' : 'No pending source requests.'}</div>`}
+        ${loadMoreControl('review_source', shownSource, pendingSourceRequests.length, 'requests')}
+      </section>
+
+      <section class="panel review-section">
+        <div class="panel-heading">
+          <div><h3>Content changes</h3><p>Proposed records awaiting review.</p></div>
+          <div class="source-heading-actions">
+            <span class="source-count">${pendingProposals.length}${pendingProposals.length !== pendingProposalsAll.length ? ` / ${pendingProposalsAll.length}` : ''} pending</span>
+            <button id="approve-all-content-changes" class="primary-btn" ${approvableContent.length ? '' : 'disabled'}>Approve all content changes</button>
+          </div>
+        </div>
+        <div class="listing-toolbar"><label class="listing-search">Search changes<input id="review-content-search" type="search" placeholder="Search by title, collection, category, type..." value="${escapeHtml(state.searches.review_content || '')}" /></label></div>
+        ${pendingProposals.slice(0, shownContent).map(proposalCard).join('') || `<div class="empty-state">${pendingProposalsAll.length ? 'No content changes match this search.' : 'No pending content changes.'}</div>`}
+        ${loadMoreControl('review_content', shownContent, pendingProposals.length, 'changes')}
+      </section>`;
+
+    const rs = container.querySelector('#review-source-search');
+    if (rs) { rs.addEventListener('input', () => { state.searches.review_source = rs.value; resetVisible('review_source'); renderReview(); }); rs.focus(); rs.setSelectionRange(rs.value.length, rs.value.length); }
+    const rc = container.querySelector('#review-content-search');
+    if (rc && state.searches.review_source === '' ? true : false) {} // handled below
+    if (rc) { rc.addEventListener('input', () => { state.searches.review_content = rc.value; resetVisible('review_content'); renderReview(); }); if (document.activeElement?.id === 'review-content-search' || (!rs || document.activeElement !== rs)) { /* keep focus context */ } }
+    // keep focus on the active search field
+    if (state.searches.review_content && rc) { rc.focus(); rc.setSelectionRange(rc.value.length, rc.value.length); }
+
+    const approveAllSourceBtn = container.querySelector('#approve-all-source-requests');
+    if (approveAllSourceBtn) {
+      approveAllSourceBtn.addEventListener('click', async () => {
+        if (!confirm(`Approve all ${pendingSourceRequestsAll.length} pending source request(s)?`)) return;
+        try {
+          const result = await api.post('/api/source-proposals/bulk-approve', { confirmed: true });
+          const approvedCount = result.count ?? (result.approved || []).length;
+          const failed = result.failed || [];
+          if (failed.length) {
+            notify(`Approved ${approvedCount} source request(s); ${failed.length} failed.`, 'error');
+          } else {
+            notify(`Approved ${approvedCount} source request(s).`);
+          }
+          renderReview();
+        } catch (error) { notify(error.message, 'error'); }
+      });
+    }
+
+    const approveAllContentBtn = container.querySelector('#approve-all-content-changes');
+    if (approveAllContentBtn) {
+      approveAllContentBtn.addEventListener('click', async () => {
+        if (!confirm(`Approve all ${approvableContent.length} approvable content change(s)?`)) return;
+        try {
+          const result = await api.post('/api/proposals/bulk-approve-pending', { confirmed: true });
+          const approvedCount = result.count ?? (result.approved || []).length;
+          const failed = result.failed || [];
+          if (approvedCount === 0 && failed.length === 0) {
+            notify('No approvable content changes to approve. Duplicates/conflicts must be handled individually.', 'error');
+          } else if (failed.length) {
+            const reasons = [...new Set(failed.map((f) => f.error).filter(Boolean))].slice(0, 2).join(' | ');
+            notify(`Approved ${approvedCount} change(s); ${failed.length} remain pending${reasons ? ': ' + reasons : '.'}`, 'error');
+          } else {
+            notify(`Approved ${approvedCount} content change(s).`);
+          }
+          renderReview();
+        } catch (error) { notify(error.message, 'error'); }
+      });
+    }
+
+    bindLoadMore(container, renderReview);
+    container.querySelectorAll('[data-source-proposal-action]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const proposal = sourceProposals.find((item) => item.id === button.dataset.id);
+        const action = button.dataset.sourceProposalAction;
+        if (action === 'approve' && !confirm(`Approve source "${proposal.payload.name}" and add it to sources?`)) return;
+        if (action === 'reject' && !confirm(`Reject source request "${proposal.payload.name}"?`)) return;
+        try {
+          await api.post(`/api/source-proposals/${proposal.id}/${action}`);
+          notify(action === 'approve' ? 'Source approved and added to sources.' : 'Source request rejected.');
+          renderReview();
+        } catch (error) { notify(error.message, 'error'); }
+      });
+    });
+
+    container.querySelectorAll('[data-proposal-action]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const proposal = detailed.find((item) => item.id === button.dataset.id);
+        const action = button.dataset.proposalAction;
+        try {
+          if (action === 'approve') {
+            if (!confirm(`Approve this ${proposal.change_type} ${proposal.target_collection} record?`)) return;
+            await api.post(`/api/proposals/${proposal.id}/approve`);
+          } else if (action === 'reject') {
+            if (!confirm('Reject this proposal?')) return;
+            await api.post(`/api/proposals/${proposal.id}/reject`);
+          } else {
+            await api.post(`/api/proposals/${proposal.id}/defer`);
+          }
+          notify({ approve: 'Proposal approved.', reject: 'Proposal rejected.', defer: 'Proposal deferred.' }[action]);
+          renderReview();
+        } catch (error) { notify(error.message, 'error'); }
+      });
+    });
+  } catch (error) { container.innerHTML = `<div class="panel">${escapeHtml(error.message)}</div>`; }
+}
+
+async function renderKnowledge() {
+  const container = pageMap.knowledge;
+  try {
+    const [categories, branches] = await Promise.all([api.get('/api/categories'), api.get('/api/branches')]);
+    state.knowledgeCategories = categories;
+    const catTitle = new Map(categories.map((c) => [c.category_id, c.title || c.name || c.category_id]));
+    container.innerHTML = `<div class="panel knowledge-panel">
+      <div class="panel-heading">
+        <div>
+          <span class="eyebrow">KNOWLEDGE DATABASE</span>
+          <h3>Approved records</h3>
+          <p>Browse and search approved TICT knowledge items.</p>
+        </div>
+        <span class="source-count" id="knowledge-count">Loading…</span>
+      </div>
+      <div class="knowledge-filters grid two-columns">
+        <label>Search<input id="knowledge-search" type="search" placeholder="Search TICT records" value="${escapeHtml(state.searches.knowledge || '')}" /></label>
+        <label>Collection<select id="knowledge-collection"><option value="">All TICT collections</option>${allowedCollections.map((c) => `<option value="${c}">${c}</option>`).join('')}</select></label>
+        <label>Category<select id="knowledge-category"><option value="">All categories</option>${categories.map((c) => `<option value="${escapeHtml(c.category_id)}">${escapeHtml(c.title)}</option>`).join('')}</select></label>
+        <label>Branch<select id="knowledge-branch"><option value="">All branches</option>${branches.map((b) => `<option value="${escapeHtml(b.branch_id)}">${escapeHtml(b.name)}</option>`).join('')}</select></label>
+      </div>
+      <div id="knowledge-results" class="table-wrap"></div>
+    </div>`;
+    const results = container.querySelector('#knowledge-results');
+    const countEl = container.querySelector('#knowledge-count');
+    const load = async () => {
+      const query = new URLSearchParams();
+      const search = container.querySelector('#knowledge-search').value.trim();
+      state.searches.knowledge = search;
+      const categoryId = container.querySelector('#knowledge-category').value;
+      const branchId = container.querySelector('#knowledge-branch').value;
+      const collection = container.querySelector('#knowledge-collection').value;
+      if (search) query.set('search', search);
+      if (categoryId) query.set('category_id', categoryId);
+      if (branchId) query.set('branch_id', branchId);
+      if (collection) query.set('target_collection', collection);
+      const items = await api.get(`/api/knowledge?${query.toString()}`);
+      const shown = ensureVisible('knowledge', items.length, 10);
+      if (countEl) countEl.textContent = `${items.length} record${items.length === 1 ? '' : 's'}`;
+      const rows = items.slice(0, shown).map((item) => {
+        const catId = item.category_id;
+        const catLabel = catId ? (catTitle.get(catId) || catId) : '—';
+        return `<tr class="knowledge-row ${catId ? categoryClass(catId) : ''}">
+        <td><strong>${escapeHtml(item.title || item.name || 'Untitled')}</strong></td>
+        <td>${collectionBadge(item.target_collection)}</td>
+        <td>${catId ? `<span class="badge category-badge ${categoryClass(catId)}" title="${escapeHtml(catId)}">${escapeHtml(catLabel)}</span>` : '<span class="muted">—</span>'}</td>
+        <td>${escapeHtml(item.branch_id || '—')}</td>
+        <td><button class="secondary-btn action-btn" data-version-id="${escapeHtml(item.id)}" data-version-title="${escapeHtml(item.title || item.name || 'Record')}">Version history</button></td>
+      </tr>`;
+      }).join('');
+      results.innerHTML = `<table class="knowledge-table"><thead><tr><th>Title/name</th><th>Collection</th><th>Category</th><th>Branch</th><th>History</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="5"><div class="empty-state">No approved records match these filters.</div></td></tr>'}</tbody></table>${loadMoreControl('knowledge', shown, items.length, 'records')}`;
+      bindLoadMore(container, load);
+      results.querySelectorAll('[data-version-id]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          try {
+            const versions = await api.get(`/api/knowledge/${button.dataset.versionId}/versions`);
+            showVersionHistory(button.dataset.versionTitle || 'Record', versions);
+          } catch (error) { notify(error.message, 'error'); }
+        });
+      });
+    };
+    container.querySelector('#knowledge-search').addEventListener('input', () => { resetVisible('knowledge'); load(); });
+    ['change'].forEach((eventName) => {
+      container.querySelector('#knowledge-collection').addEventListener(eventName, () => { resetVisible('knowledge'); load(); });
+      container.querySelector('#knowledge-category').addEventListener(eventName, () => { resetVisible('knowledge'); load(); });
+      container.querySelector('#knowledge-branch').addEventListener(eventName, () => { resetVisible('knowledge'); load(); });
+    });
+    await load();
+    const ks = container.querySelector('#knowledge-search');
+    if (ks && state.searches.knowledge) { ks.focus(); ks.setSelectionRange(ks.value.length, ks.value.length); }
+  } catch (error) { container.innerHTML = `<div class="panel">${escapeHtml(error.message)}</div>`; }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Event wiring / bootstrap                                                    */
+/* -------------------------------------------------------------------------- */
+
+document.querySelectorAll('.nav-item').forEach((button) => {
+  button.addEventListener('click', () => showPage(button.dataset.page));
+});
+document.getElementById('refresh-button').addEventListener('click', () => renderPage(state.page));
+showPage('dashboard');
