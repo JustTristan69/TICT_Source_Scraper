@@ -374,52 +374,19 @@ def scrape_source_endpoint(source_id: str):
             db["change_proposals"].insert_one(proposal)
         proposal_for_run = pending_duplicate or proposal
         run["proposal_id"] = str(proposal_for_run["_id"])
-        sections = payload.pop("_extracted_sections", None)
-        section_proposals = []
-        if sections and target_collection == "courses":
-            course_id = payload.get("course_id")
-            for section in sections:
-                section_payload = {
-                    "section_id": slugify(section["title"]),
-                    "course_id": course_id,
-                    "title": section["title"],
-                    "body": section["body"],
-                    "order": section["order"],
-                }
-                try:
-                    section_payload = validate_tict_record("coursesSections", section_payload)
-                except ValueError:
-                    continue
-                sec_comparison = compare_tict_record("coursesSections", section_payload, db["coursesSections"].find())
-                sec_proposal_record = ChangeProposalRecord(
-                    target_collection="coursesSections",
-                    target_id=sec_comparison["target_id"],
-                    change_type=sec_comparison["change_type"],
-                    payload=section_payload,
-                    detected_at=utc_now(),
-                ).model_dump()
-                sec_proposal = {"_id": str(uuid4()), **sec_proposal_record}
-                sec_pending = db["change_proposals"].find_one({
-                    "target_collection": "coursesSections",
-                    "change_type": sec_proposal["change_type"],
-                    "status": "pending",
-                    "payload.section_id": section_payload["section_id"],
-                })
-                if not sec_pending:
-                    db["change_proposals"].insert_one(sec_proposal)
-                section_proposals.append(sec_pending or sec_proposal)
+        # Store the page as a single whole-document proposal (no section splitting).
+        payload.pop("_extracted_sections", None)
         run.update(
             completed_at=utc_now(),
             status="completed",
-            items_found=1 + len(section_proposals),
-            items_processed=1 + len(section_proposals),
+            items_found=1,
+            items_processed=1,
         )
         db["scraping_runs"].update_one({"_id": run["_id"]}, {"$set": run})
         db["sources"].update_one({"_id": source["_id"]}, {"$set": {"last_scraped_at": run["completed_at"]}})
         return {
             "scraped": _serialize(payload),
             "proposal": _serialize(proposal_for_run),
-            "section_proposals": [_serialize(p) for p in section_proposals],
             "run": _serialize(run),
         }
     except ValueError as exc:
@@ -581,6 +548,18 @@ def get_knowledge_versions(knowledge_id: str):
     """Return stored version snapshots for a knowledge record."""
     versions = get_database()["versions"].find({"document_id": knowledge_id}, sort=[("version_number", 1)])
     return [_serialize(version) for version in versions]
+
+@router.delete("/knowledge/{knowledge_id}", tags=["Knowledge"], summary="Delete a knowledge record")
+def delete_knowledge_item(knowledge_id: str):
+    """Delete an approved knowledge record and its stored version snapshots."""
+    db = get_database()
+    for collection_name in TARGET_COLLECTIONS:
+        document = _find_by_id(db[collection_name], knowledge_id)
+        if document:
+            db[collection_name].delete_one({"_id": document["_id"]})
+            db["versions"].delete_many({"document_id": str(document["_id"])})
+            return {"deleted": True, "id": knowledge_id, "target_collection": collection_name}
+    raise HTTPException(status_code=404, detail="Knowledge item not found.")
 @router.get("/dashboard/stats", tags=["Dashboard"], summary="Get dashboard statistics")
 def dashboard_stats():
     """Return aggregate counts for dashboard and review center summaries."""

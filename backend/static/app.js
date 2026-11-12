@@ -831,10 +831,13 @@ async function renderKnowledge() {
         <td>${collectionBadge(item.target_collection)}</td>
         <td>${catId ? `<span class="badge category-badge ${categoryClass(catId)}" title="${escapeHtml(catId)}">${escapeHtml(catLabel)}</span>` : '<span class="muted">—</span>'}</td>
         <td>${escapeHtml(item.branch_id || '—')}</td>
-        <td><button class="secondary-btn action-btn" data-version-id="${escapeHtml(item.id)}" data-version-title="${escapeHtml(item.title || item.name || 'Record')}">Version history</button></td>
+        <td><div class="row-actions">
+          <button class="secondary-btn action-btn" data-version-id="${escapeHtml(item.id)}" data-version-title="${escapeHtml(item.title || item.name || 'Record')}">Version history</button>
+          <button class="action-btn delete-action" data-knowledge-delete="${escapeHtml(item.id)}" data-knowledge-title="${escapeHtml(item.title || item.name || 'Record')}" title="Delete record" aria-label="Delete record">${icon('trash', 15)}</button>
+        </div></td>
       </tr>`;
       }).join('');
-      results.innerHTML = `<table class="knowledge-table"><thead><tr><th>Title/name</th><th>Collection</th><th>Category</th><th>Branch</th><th>History</th></tr></thead>
+      results.innerHTML = `<table class="knowledge-table"><thead><tr><th>Title/name</th><th>Collection</th><th>Category</th><th>Branch</th><th>Actions</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="5"><div class="empty-state">No approved records match these filters.</div></td></tr>'}</tbody></table>${loadMoreControl('knowledge', shown, items.length, 'records')}`;
       bindLoadMore(container, load);
       results.querySelectorAll('[data-version-id]').forEach((button) => {
@@ -842,6 +845,16 @@ async function renderKnowledge() {
           try {
             const versions = await api.get(`/api/knowledge/${button.dataset.versionId}/versions`);
             showVersionHistory(button.dataset.versionTitle || 'Record', versions);
+          } catch (error) { notify(error.message, 'error'); }
+        });
+      });
+      results.querySelectorAll('[data-knowledge-delete]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          if (!confirm(`Delete "${button.dataset.knowledgeTitle}" from the knowledge database? This cannot be undone.`)) return;
+          try {
+            await api.delete(`/api/knowledge/${button.dataset.knowledgeDelete}`);
+            notify('Knowledge item deleted.');
+            await load();
           } catch (error) { notify(error.message, 'error'); }
         });
       });

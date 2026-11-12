@@ -565,3 +565,5 @@ textarea { resize: vertical; }
 .review-meta .collection-badge { font-size: 10px; padding: 3px 8px; }
 .meta-sep { color: var(--muted); }
 .knowledge-panel td .collection-badge { font-size: 11px; }
+.row-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row-actions .action-btn.delete-action { width: 32px; height: 32px; min-height: 32px; padding: 0; }

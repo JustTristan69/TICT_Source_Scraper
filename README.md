@@ -49,7 +49,7 @@ The extractor is **universal**: it works without manual CSS selectors by detecti
 - **Source governance:** source requests are staged in `source_proposals` and must be approved before appearing in `sources`.
 - **Safe scraping:** blocks local/private destinations, respects `robots.txt`, enforces a per-source cooldown (30 seconds), and reports errors explicitly.
 - **Resilient fetching:** browser-like headers, redirect handling, WAF/challenge detection, and Jina Reader fallback (`https://r.jina.ai/`) for blocked/thin/challenged responses or known difficult domains.
-- **Universal extraction:** automatic target-collection detection and field extraction (title/name, description/summary/body, identifiers/slugs/order) with heading-based section detection; computes complete readable full-page text (`_full_text`).
+- **Universal extraction:** automatic target-collection detection and field extraction (title/name, description/summary/body, identifiers/slugs/order) for whole documents; computes complete readable full-page text (`_full_text`).
 - **Schema-driven records:** TICT domain records validated against strict Pydantic models (`categories`, `branches`, `courses`, `coursesSections`).
 - **Change detection:** compares scraped records with existing data to classify proposals as `new`, `updated`, `duplicate`, or `conflict`.
 - **Human review workflow:** pending-only Review Center with per-item and bulk actions, compare-with-existing details, and reasoned failure feedback.
@@ -133,9 +133,8 @@ Triggered by `POST /api/v1/sources/{source_id}/scrape` (UI: Scrape action on an 
 3. **Fetch + extract:** `scraper.scrape_source()` fetches HTML/content and produces an extracted payload (including `_raw_html`); the payload is stored on the run (`scraped_payload`) so content remains available for later viewing even if later steps fail.
 4. **Target determination:** the target collection is derived from the extracted payload’s natural key; the payload is compared against existing records in that collection.
 5. **Proposal creation:** a `change_proposals` document is created (if an equivalent pending proposal does not already exist).
-6. **Section expansion (courses):** when a `courses` payload includes extracted sections, each section is converted/validated into a `coursesSections` proposal (with its own comparison/proposal record) when valid.
-7. **Completion:** the run is updated with status, counts, timestamps, and proposal/run links; the source’s `last_scraped_at` is updated.
-8. **Failures:** validation/fetch/processing errors mark the run `failed` with error details and return an appropriate HTTP error (400/502), while preserving any already-stored scraped payload when available.
+6. **Completion:** the run is updated with status, counts, timestamps, and proposal/run links; the source’s `last_scraped_at` is updated. Each scrape produces a single whole-document proposal (pages are not split into separate section records).
+7. **Failures:** validation/fetch/processing errors mark the run `failed` with error details and return an appropriate HTTP error (400/502), while preserving any already-stored scraped payload when available.
 
 Related endpoints: `POST /sources/{id}/preview` (extract without storing run/proposals), `POST /sources/{id}/test` (selector/extraction check), `GET /sources/{id}/latest-scrape`, and `GET /scraping-runs`.
 
@@ -160,14 +159,13 @@ Implemented in `backend/extractor.py`:
   - Title from `h1`, meta/og/twitter/title tags, Jina markdown markers, or URL-derived fallback.
   - Description/summary from meta description/og tags or text fallbacks.
   - Body from common content containers (`article`, `main`, `[role=main]`, content/prose selectors) or the most text-rich node, with non-content elements removed.
-  - **Heading-based sections:** `h1–h3` structure is converted into ordered section candidates (title/body) when applicable.
-  - **Full-page text:** `extract_full_page_text()` produces complete readable text (stripped of HTML/markdown artifacts) and is attached as `_full_text`.
+  - **Full-page text:** `extract_full_page_text()` produces complete readable text (stripped of HTML/markdown artifacts) and is attached as `_full_text` so the entire document is available for review.
 - **Schema validation:** payloads are validated against strict Pydantic models per collection:
   - `categories`: `category_id`, `title`, `description`, `slug`, `created_at`
   - `branches`: `branch_id`, `name`, `description`
   - `courses`: `course_id`, `title`, `category_id`, `branch_id`, `summary`, `content_hash`
-  - `coursesSections`: `section_id`, `course_id`, `title`, `body`, `order`
-- Internal/scrape-only fields (`_raw_html`, `_full_text`, `_extracted_sections`) are attached for UI/review but excluded from persisted approved knowledge records.
+  - `coursesSections`: `section_id`, `course_id`, `title`, `body`, `order` (schema supported; scraping stores whole documents and does not auto-split pages into section records)
+- Internal/scrape-only fields (`_raw_html`, `_full_text`) are attached for UI/review but excluded from persisted approved knowledge records.
 
 ### 6. Comparison and change proposals
 
@@ -226,7 +224,7 @@ Implemented in `backend/approval.py` and exposed via proposal endpoints/UI:
 | `versions` | Snapshots of approved knowledge records | `collection_name`, `document_id`, `version_number`, `snapshot`, `approved_at` |
 | `scraping_runs` | Scrape execution history and stored results | `source_id`, status/timing, counts, errors, `scraped_payload`, proposal links |
 
-**Notes:** `_full_text`, `_raw_html`, and `_extracted_sections` are used for scraping/review display but are stripped before persisting approved knowledge records.
+**Notes:** `_full_text` and `_raw_html` are used for scraping/review display but are stripped before persisting approved knowledge records. Scraping creates whole-document records only (no automatic splitting into separate section parts).
 
 ---
 
@@ -246,7 +244,7 @@ Implemented in `backend/approval.py` and exposed via proposal endpoints/UI:
 | Source proposals | `GET /source-proposals`, `POST /source-proposals/{id}/approve`, `POST /source-proposals/{id}/reject`, `POST /source-proposals/bulk-approve` |
 | Scraping runs | `GET /scraping-runs`, `GET /scraping-runs/{id}` |
 | Content proposals | `GET /proposals`, `GET /proposals/{id}`, `POST /proposals/{id}/approve`, `POST /proposals/{id}/reject`, `POST /proposals/{id}/defer`, `POST /proposals/bulk-approve`, `POST /proposals/bulk-approve-pending` |
-| Knowledge | `GET /categories`, `GET /branches`, `GET /knowledge`, `GET /knowledge/{id}`, `GET /knowledge/{id}/versions` |
+| Knowledge | `GET /categories`, `GET /branches`, `GET /knowledge`, `GET /knowledge/{id}`, `GET /knowledge/{id}/versions`, `DELETE /knowledge/{id}` |
 
 Refer to `/docs` for full request/response schemas and parameters.
 
@@ -263,7 +261,7 @@ The UI is a single-page app with the following views:
   - **Source requests:** approve/reject individually or approve all pending requests.
   - **Content changes:** inspect proposed records (including full content and compare-with-existing), approve/reject/defer individually, or approve all approvable pending changes; results include failure reasons when applicable.
   - Separate search bars and pagination for each section; category/collection badges aid scanning.
-- **Knowledge Database:** browse approved records with search and filters (collection/category/branch), category/collection color coding, pagination, and per-record version history dialog.
+- **Knowledge Database:** browse approved records with search and filters (collection/category/branch), category/collection color coding, pagination, per-record version history, and delete actions (with confirmation).
 
 ---
 
