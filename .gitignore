@@ -1,5 +1,16 @@
+# Environment
 .env
+
+# Python
 __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+
+# Logs
+server.log
+server.err.log
+
+# OS
+.DS_Store
+Thumbs.db

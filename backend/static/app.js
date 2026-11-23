@@ -15,8 +15,11 @@ const state = {
   visible: {},
   searches: { sources: '', runs: '', review_source: '', review_content: '', knowledge: '' },
   knowledgeCategories: [],
+  knowledgeFilter: { category: '', branch: '', collection: '' },
+  knowledgeLoadToken: 0,
 };
 const allowedCollections = ['categories', 'branches', 'courses', 'coursesSections'];
+const knowledgeCollectionLabels = { categories: 'Categories', branches: 'Branches', courses: 'Courses', coursesSections: 'Sections' };
 const categoryPalette = ['cat-teal', 'cat-indigo', 'cat-amber', 'cat-rose', 'cat-cyan', 'cat-emerald', 'cat-violet', 'cat-orange'];
 
 /** Return a stable palette class for a category identifier. */
@@ -43,6 +46,7 @@ const collectionStyles = {
   branches: { cls: 'col-branches', label: 'Branches' },
   courses: { cls: 'col-courses', label: 'Courses' },
   coursesSections: { cls: 'col-coursessections', label: 'Sections' },
+  sources: { cls: 'col-sources', label: 'Sources' },
 };
 
 /** Render a colored badge for a target collection. */
@@ -231,6 +235,31 @@ function showPage(name) {
   renderPage(name);
 }
 
+/**
+ * Capture the focused element's id + value before a re-render destroys it,
+ * then restore focus to the recreated element after the new DOM is in place.
+ * Without this, typing in a search box is interrupted on every keystroke
+ * because the async render wipes the input node before the fetch resolves.
+ */
+function preserveFocus(renders) {
+  const active = document.activeElement;
+  const saved = (active && active.id)
+    ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd }
+    : null;
+  renders();
+  if (!saved) return;
+  const restore = () => {
+    const el = document.getElementById(saved.id);
+    if (el && el.value !== undefined) {
+      el.value = saved.value;
+      if (el.setSelectionRange) el.setSelectionRange(saved.start, saved.end);
+      el.focus();
+    }
+  };
+  // Restore on next frame so the new element exists.
+  requestAnimationFrame(restore);
+}
+
 function renderPage(name) {
   if (name === 'dashboard') renderDashboard();
   if (name === 'sources') renderSources();
@@ -245,11 +274,15 @@ function renderPage(name) {
 
 async function renderDashboard() {
   const container = pageMap.dashboard;
-  container.innerHTML = '<div class="panel">Loading dashboard…</div>';
+  const refreshToken = (state.dashboardRefreshToken || 0) + 1;
+  state.dashboardRefreshToken = refreshToken;
+  if (container.dataset.dashboardRendered !== 'true') container.innerHTML = '<div class="panel">Loading dashboard…</div>';
   try {
     const stats = await api.get('/api/dashboard/stats');
+    if (state.dashboardRefreshToken !== refreshToken || state.page !== 'dashboard') return;
     const counts = stats.collections;
-    const totalKnowledge = Object.values(counts).reduce((total, count) => total + count, 0);
+    const totalKnowledge = Object.values(counts).reduce((total, count) => total + count, 0) + (stats.sources || 0);
+    const vtStatus = stats.virustotal || { configured: false, message: 'VirusTotal configuration status unavailable.' };
     container.innerHTML = `
       <section class="dashboard-intro">
         <div><span class="eyebrow">TICT OVERVIEW</span><h3>Welcome back</h3><p>Review your knowledge, sources, and proposed changes at a glance.</p></div>
@@ -272,6 +305,10 @@ async function renderDashboard() {
           <div class="stat-caption">${stats.new_proposals} new · ${stats.updated_proposals} updated · ${stats.conflicts} conflicts</div>
         </article>
       </div>
+      <section class="panel security-status-panel ${vtStatus.configured ? 'is-configured' : 'is-unconfigured'}">
+        <div class="security-status-indicator">${vtStatus.configured ? 'CONNECTED' : 'NOT CONFIGURED'}</div>
+        <div><span class="eyebrow">SOURCE SECURITY</span><h3>VirusTotal</h3><p>${escapeHtml(vtStatus.message)}</p></div>
+      </section>
       <section class="panel compact-overview">
         <div class="compact-overview-heading"><span class="summary-icon">${icon('category')}</span><div><h3>Knowledge by type</h3><p>Approved items in the TICT database</p></div></div>
         <div class="type-counts">
@@ -289,8 +326,9 @@ async function renderDashboard() {
           <div><h3>Latest scrape</h3><p>${stats.last_scraping_execution ? formatDate(stats.last_scraping_execution.started_at) : 'No runs yet'}</p></div>
         </article>
       </div>`;
+    container.dataset.dashboardRendered = 'true';
   } catch (error) {
-    container.innerHTML = `<div class="panel">${escapeHtml(error.message)}</div>`;
+    if (state.dashboardRefreshToken === refreshToken) container.innerHTML = `<div class="panel">${escapeHtml(error.message)}</div>`;
   }
 }
 
@@ -478,7 +516,7 @@ async function renderSources() {
 
     const searchInput = container.querySelector('#sources-search');
     if (searchInput) {
-      searchInput.addEventListener('input', () => { state.searches.sources = searchInput.value; resetVisible('sources'); renderSources(); });
+      searchInput.addEventListener('input', () => { state.searches.sources = searchInput.value; resetVisible('sources'); preserveFocus(renderSources); });
       searchInput.focus();
       searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
     }
@@ -508,6 +546,9 @@ async function renderSources() {
         const action = button.dataset.sourceAction;
         try {
           if (action === 'scrape') {
+            button.disabled = true;
+            button.classList.add('is-loading');
+            button.innerHTML = '<span class="spinner"></span>';
             const result = await api.post(`/api/sources/${source.id}/scrape`);
             notify(`Scrape completed: ${result.proposal.change_type} ${result.proposal.target_collection}.`);
             showFullText({
@@ -516,6 +557,9 @@ async function renderSources() {
               run: result.run,
               scraped: result.scraped,
             });
+            button.disabled = false;
+            button.classList.remove('is-loading');
+            button.innerHTML = icon('play', 16);
           } else if (action === 'info' || action === 'fulltext') {
             try {
               const result = await api.get(`/api/sources/${source.id}/latest-scrape`);
@@ -540,7 +584,7 @@ async function renderSources() {
             notify('Source updated.');
           }
           renderSources();
-        } catch (error) { notify(error.message, 'error'); }
+        } catch (error) { if (button) { button.disabled = false; button.classList.remove('is-loading'); button.innerHTML = icon('play', 16); } notify(error.message, 'error'); }
       });
     });
   } catch (error) {
@@ -550,9 +594,11 @@ async function renderSources() {
 
 async function renderHistory() {
   const container = pageMap.history;
-  container.innerHTML = '<div class="panel">Loading history…</div>';
+  const initialLoad = !Array.isArray(state.historyRuns);
+  if (initialLoad) container.innerHTML = '<div class="panel">Loading history…</div>';
   try {
-    const runs = await api.get('/api/scraping-runs');
+    if (!Array.isArray(state.historyRuns)) state.historyRuns = await api.get('/api/scraping-runs');
+    const runs = state.historyRuns;
     const query = (state.searches.runs || '').trim().toLowerCase();
     const filtered = query ? runs.filter((run) => [run.source_name, run.status, (run.errors || []).join(' '), run.started_at, run.completed_at].filter(Boolean).some((v) => String(v).toLowerCase().includes(query))) : runs;
     const shown = ensureVisible('runs', filtered.length, 10);
@@ -570,7 +616,7 @@ async function renderHistory() {
       <tbody>${rows || `<tr><td colspan="8"><div class="empty-state">${runs.length ? 'No runs match this search.' : 'No runs yet.'}</div></td></tr>`}</tbody></table></div>${loadMoreControl('runs', shown, filtered.length, 'runs')}</div>`;
     const searchInput = container.querySelector('#runs-search');
     if (searchInput) {
-      searchInput.addEventListener('input', () => { state.searches.runs = searchInput.value; resetVisible('runs'); renderHistory(); });
+      searchInput.addEventListener('input', () => { state.searches.runs = searchInput.value; resetVisible('runs'); preserveFocus(renderHistory); });
       searchInput.focus();
       searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
     }
@@ -588,45 +634,94 @@ async function renderHistory() {
 
 async function renderReview() {
   const container = pageMap.review;
-  container.innerHTML = '<div class="panel">Loading proposals…</div>';
+  if (container.dataset.reviewRendered !== 'true') container.innerHTML = '<div class="panel">Loading proposals…</div>';
   try {
     const [proposals, sourceProposals] = await Promise.all([
       api.get('/api/proposals'),
       api.get('/api/source-proposals'),
     ]);
-    const detailed = await Promise.all(proposals.map((item) => api.get(`/api/proposals/${item.id}`)));
+    // Fetch full detail for every pending proposal in a single batch
+    // instead of firing one request per proposal (N+1 problem).
+    const pendingIds = proposals
+      .filter((item) => item.status === 'pending')
+      .map((item) => item.id);
+    const detailResults = await Promise.all(
+      pendingIds.map((id) => api.get(`/api/proposals/${id}`).catch(() => null)),
+    );
+    const detailById = new Map(
+      detailResults.filter(Boolean).map((item) => [item.id, item]),
+    );
+    const detailed = proposals.map((item) => detailById.get(item.id) || item);
     state.proposals = detailed;
 
     const pendingSourceRequestsAll = sourceProposals.filter((item) => item.status === 'pending');
     const pendingProposalsAll = detailed.filter((item) => item.status === 'pending');
     const sourceQuery = (state.searches.review_source || '').trim().toLowerCase();
     const contentQuery = (state.searches.review_content || '').trim().toLowerCase();
-    const pendingSourceRequests = sourceQuery ? pendingSourceRequestsAll.filter((p) => [p.payload?.name, p.payload?.url, p.status, p.detected_at].filter(Boolean).some((v) => String(v).toLowerCase().includes(sourceQuery))) : pendingSourceRequestsAll;
+    const pendingSourceRequests = sourceQuery ? pendingSourceRequestsAll.filter((p) => [p.payload?.name, p.payload?.url, p.security_scan?.verdict, ...(p.security_scan?.reasons || []), p.status, p.detected_at].filter(Boolean).some((v) => String(v).toLowerCase().includes(sourceQuery))) : pendingSourceRequestsAll;
     const pendingProposals = contentQuery ? pendingProposalsAll.filter((p) => {
       const payload = p.payload || {};
-      return [payload.title, payload.name, payload.summary, payload.description, payload.body, payload.category_id, p.target_collection, p.change_type, p.status, p.reason, p.source_name].filter(Boolean).some((v) => String(v).toLowerCase().includes(contentQuery));
+      return [payload.title, payload.name, payload.summary, payload.description, payload.body, payload.category_id, p.target_collection, p.change_type, p.status, p.reason, p.source_name, p.security_scan?.verdict, ...(p.security_scan?.reasons || [])].filter(Boolean).some((v) => String(v).toLowerCase().includes(contentQuery));
     }) : pendingProposalsAll;
 
-    const sourceRequestCard = (proposal) => `
-      <div class="review-card is-pending">
+    const sourceRequestCard = (proposal) => {
+      const scan = proposal.security_scan || proposal.payload?.security_scan || {};
+      const legacyUnavailable = scan.verdict === 'unavailable' && (scan.reasons || []).some((reason) => /checking this source url|may take a little while/i.test(reason));
+      const scanning = scan.status === 'scanning' || scan.verdict === 'scanning' || legacyUnavailable;
+      const scanStatus = scanning ? 'scanning' : scan.status || (['accept', 'flag'].includes(scan.verdict) ? 'completed' : 'unavailable');
+      const accepted = scanStatus === 'completed' && scan.verdict === 'accept';
+      const flagged = scanStatus === 'completed' && scan.verdict === 'flag';
+      const scanLabel = accepted ? 'ACCEPT' : flagged ? 'FLAGGED' : 'SCAN UNAVAILABLE';
+      const scanClass = scanning ? 'scan-pending' : accepted ? 'scan-accept' : flagged ? 'scan-flag' : 'scan-unavailable';
+      const scoreLabel = scan.score == null ? 'Score unavailable' : `Risk score ${Number(scan.score)}/100`;
+      const scanLoader = scanning ? '<span class="scan-loader" role="status" aria-label="VirusTotal scan in progress"></span>' : '';
+      const scanReasons = legacyUnavailable ? ['VirusTotal scan is in progress.'] : (scan.reasons || []);
+      const scanStats = scan.stats ? ` · Engines: ${Number(scan.stats.malicious || 0)} malicious, ${Number(scan.stats.suspicious || 0)} suspicious` : '';
+      const approvalNote = !scanning && !accepted && !flagged && proposal.review_note ? `<p class="security-warning">${escapeHtml(proposal.review_note)}</p>` : '';
+      return `
+      <div class="review-card is-pending ${accepted ? 'security-accepted' : flagged ? 'security-flagged' : scanning ? 'security-scanning' : 'security-unavailable'}">
         <div class="review-card-head">
           <div><strong>${escapeHtml(proposal.payload.name)}</strong>
           <a class="review-url" href="${escapeHtml(proposal.payload.url)}" target="_blank" rel="noreferrer">${escapeHtml(proposal.payload.url)}</a></div>
           ${badge(proposal.status)}
         </div>
+        <div class="security-scan-result ${scanClass}">
+          <div class="scan-loading-label"><strong>VirusTotal scan</strong>${scanLoader}${scanning ? '<span>Analysis in progress</span>' : ''}</div>
+          ${scanning ? '' : `<span class="scan-outcome">${scanLabel}</span>`}
+          ${scanning ? '' : `<span>${scoreLabel}${scanStats}${scan.scanned_at ? ` · ${escapeHtml(formatDate(scan.scanned_at))}` : ''}</span>`}
+          ${scanReasons.length ? `<ul>${scanReasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('')}</ul>` : ''}
+          ${!scanning && !legacyUnavailable && scan.scope ? `<small>${escapeHtml(scan.scope)}</small>` : ''}
+          ${scanning ? '' : '<p class="scan-disclosure">VirusTotal public scan—URL shared with provider.</p>'}
+          ${approvalNote}
+        </div>
         <div class="review-card-foot">
           <span class="muted">Submitted ${formatDate(proposal.detected_at)}</span>
           <span class="review-actions">
-            <button class="action-btn approve" data-source-proposal-action="approve" data-id="${escapeHtml(proposal.id)}">Approve</button>
+            <button class="action-btn approve" data-source-proposal-action="approve" data-id="${escapeHtml(proposal.id)}" ${accepted ? '' : 'disabled title="A completed VirusTotal ACCEPT result is required."'}>Approve</button>
             <button class="action-btn reject" data-source-proposal-action="reject" data-id="${escapeHtml(proposal.id)}">Reject</button>
           </span>
         </div>
       </div>`;
+    };
 
     const proposalCard = (proposal) => {
       const canApprove = ['new', 'updated'].includes(proposal.change_type);
       const payload = proposal.payload || {};
       const cat = payload.category_id ? ` ${categoryBadge(payload.category_id)}` : '';
+      const scan = proposal.security_scan;
+      const scanAccepted = scan?.verdict === 'accept';
+      const scanLabel = scan?.verdict === 'accept' ? 'ACCEPT' : scan?.verdict === 'flag' ? 'FLAGGED' : 'UNAVAILABLE';
+      const scanClass = scan?.verdict === 'accept' ? 'scan-accept' : scan?.verdict === 'flag' ? 'scan-flag' : 'scan-unavailable';
+      const scanScore = scan?.score == null ? 'Score unavailable' : `Risk score ${Number(scan.score)}/100`;
+      const scanStats = scan?.stats ? ` · Engines: ${Number(scan.stats.malicious || 0)} malicious, ${Number(scan.stats.suspicious || 0)} suspicious` : '';
+      const scanDisplay = scan ? `<div class="security-scan-result ${scanClass}">
+        <strong>VirusTotal source scan: ${scanLabel}</strong>
+        <span>${scanScore}${scanStats}${scan.scanned_at ? ` · ${escapeHtml(formatDate(scan.scanned_at))}` : ''}</span>
+        <ul>${(scan.reasons || []).map((reason) => `<li>${escapeHtml(reason)}</li>`).join('')}</ul>
+        ${scan.scope ? `<small>${escapeHtml(scan.scope)}</small>` : ''}
+        <p class="scan-disclosure">VirusTotal public scan—URL shared with provider.</p>
+        ${proposal.review_note ? `<p class="security-warning">${escapeHtml(proposal.review_note)}</p>` : ''}
+      </div>` : `<div class="security-scan-result scan-unavailable"><strong>VirusTotal source scan: UNAVAILABLE</strong><span>Scan result is missing; treat as unapproved.</span><p class="scan-disclosure">VirusTotal public scan—URL shared with provider.</p>${proposal.review_note ? `<p class="security-warning">${escapeHtml(proposal.review_note)}</p>` : ''}</div>`;
       return `
       <div class="review-card is-pending ${payload.category_id ? categoryClass(payload.category_id) : ''}">
         <div class="review-card-head">
@@ -637,6 +732,7 @@ async function renderReview() {
           </div>
           <span>${badge(proposal.change_type)}${cat}${badge(proposal.status)}</span>
         </div>
+        ${scanDisplay}
         ${(() => {
           const text = String(payload.summary || payload.description || payload.body || '');
           if (!text) return '';
@@ -663,6 +759,7 @@ async function renderReview() {
     };
 
     const approvableContent = pendingProposalsAll.filter((item) => ['new', 'updated'].includes(item.change_type));
+    const sourcesWithAcceptScan = pendingSourceRequestsAll.filter((item) => item.security_scan?.verdict === 'accept').length;
     const shownSource = ensureVisible('review_source', pendingSourceRequests.length, 10);
     const shownContent = ensureVisible('review_content', pendingProposals.length, 10);
     container.innerHTML = `
@@ -679,7 +776,7 @@ async function renderReview() {
           <div><h3>Source requests</h3><p>New source submissions awaiting approval.</p></div>
           <div class="source-heading-actions">
             <span class="source-count">${pendingSourceRequests.length}${pendingSourceRequests.length !== pendingSourceRequestsAll.length ? ` / ${pendingSourceRequestsAll.length}` : ''} pending</span>
-            <button id="approve-all-source-requests" class="primary-btn" ${pendingSourceRequestsAll.length ? '' : 'disabled'}>Approve all requests</button>
+            <button id="approve-all-source-requests" class="primary-btn" ${sourcesWithAcceptScan ? '' : 'disabled'}>Approve all VirusTotal-accepted requests (${sourcesWithAcceptScan})</button>
           </div>
         </div>
         <div class="listing-toolbar"><label class="listing-search">Search requests<input id="review-source-search" type="search" placeholder="Search by name or URL..." value="${escapeHtml(state.searches.review_source || '')}" /></label></div>
@@ -699,19 +796,46 @@ async function renderReview() {
         ${pendingProposals.slice(0, shownContent).map(proposalCard).join('') || `<div class="empty-state">${pendingProposalsAll.length ? 'No content changes match this search.' : 'No pending content changes.'}</div>`}
         ${loadMoreControl('review_content', shownContent, pendingProposals.length, 'changes')}
       </section>`;
+    container.dataset.reviewRendered = 'true';
+
+    // Poll for VirusTotal scan completion, but only when there are actually
+    // scans in progress. Stop polling once every scan has resolved to a
+    // terminal state (completed OR unavailable).
+    if (pendingSourceRequestsAll.some((item) => {
+      const s = item.security_scan || {};
+      return s.status === 'scanning' || s.verdict === 'scanning';
+    })) {
+      const previousScans = new Map(sourceProposals.map((item) => [item.id, `${item.security_scan?.status || ''}:${item.security_scan?.verdict || ''}`]));
+      let pollCount = 0;
+      const MAX_POLLS = 30; // 60 seconds at 2s interval
+      const pollSourceScans = async () => {
+        if (state.page !== 'review') return;
+        if (++pollCount > MAX_POLLS) return;
+        try {
+          const latestSourceProposals = await api.get('/api/source-proposals');
+          const scanChanged = latestSourceProposals.some((item) => previousScans.get(item.id) !== `${item.security_scan?.status || ''}:${item.security_scan?.verdict || ''}`);
+          if (scanChanged) renderReview();
+          else if (latestSourceProposals.some((item) => {
+            if (item.status !== 'pending') return false;
+            const s = item.security_scan || {};
+            return s.status === 'scanning' || s.verdict === 'scanning';
+          })) setTimeout(pollSourceScans, 2000);
+        } catch (error) { setTimeout(pollSourceScans, 5000); }
+      };
+      setTimeout(pollSourceScans, 2000);
+    }
 
     const rs = container.querySelector('#review-source-search');
-    if (rs) { rs.addEventListener('input', () => { state.searches.review_source = rs.value; resetVisible('review_source'); renderReview(); }); rs.focus(); rs.setSelectionRange(rs.value.length, rs.value.length); }
+    if (rs) { rs.addEventListener('input', () => { state.searches.review_source = rs.value; resetVisible('review_source'); preserveFocus(renderReview); }); rs.focus(); rs.setSelectionRange(rs.value.length, rs.value.length); }
     const rc = container.querySelector('#review-content-search');
-    if (rc && state.searches.review_source === '' ? true : false) {} // handled below
-    if (rc) { rc.addEventListener('input', () => { state.searches.review_content = rc.value; resetVisible('review_content'); renderReview(); }); if (document.activeElement?.id === 'review-content-search' || (!rs || document.activeElement !== rs)) { /* keep focus context */ } }
+    if (rc) { rc.addEventListener('input', () => { state.searches.review_content = rc.value; resetVisible('review_content'); preserveFocus(renderReview); }); }
     // keep focus on the active search field
     if (state.searches.review_content && rc) { rc.focus(); rc.setSelectionRange(rc.value.length, rc.value.length); }
 
     const approveAllSourceBtn = container.querySelector('#approve-all-source-requests');
     if (approveAllSourceBtn) {
       approveAllSourceBtn.addEventListener('click', async () => {
-        if (!confirm(`Approve all ${pendingSourceRequestsAll.length} pending source request(s)?`)) return;
+        if (!confirm(`Approve all ${sourcesWithAcceptScan} source request(s) with a VirusTotal ACCEPT scan? Flagged or unscanned requests will remain pending.`)) return;
         try {
           const result = await api.post('/api/source-proposals/bulk-approve', { confirmed: true });
           const approvedCount = result.count ?? (result.approved || []).length;
@@ -784,12 +908,138 @@ async function renderReview() {
   } catch (error) { container.innerHTML = `<div class="panel">${escapeHtml(error.message)}</div>`; }
 }
 
+function showKnowledgeEditor(item) {
+  const container = pageMap.knowledge;
+  const listState = {
+    collection: container.querySelector('#knowledge-collection')?.value || '',
+    category: container.querySelector('#knowledge-category')?.value || '',
+    branch: container.querySelector('#knowledge-branch')?.value || '',
+  };
+  state.knowledgeEditorReturn = listState;
+  state.knowledgeEditorItem = item;
+  const collection = item.target_collection;
+  const fieldsByCollection = {
+    categories: [
+      { key: 'title', label: 'Title' },
+      { key: 'description', label: 'Description', multiline: true, wide: true },
+      { key: 'slug', label: 'Slug' },
+    ],
+    branches: [
+      { key: 'name', label: 'Name' },
+      { key: 'description', label: 'Description', multiline: true, wide: true },
+    ],
+    courses: [
+      { key: 'title', label: 'Title' },
+      { key: 'summary', label: 'Summary / content', multiline: true, wide: true },
+      { key: 'category_id', label: 'Category ID' },
+      { key: 'branch_id', label: 'Branch ID' },
+    ],
+    coursesSections: [
+      { key: 'title', label: 'Title' },
+      { key: 'body', label: 'Section content', multiline: true, wide: true },
+      { key: 'course_id', label: 'Course ID' },
+      { key: 'order', label: 'Order', type: 'number' },
+    ],
+    sources: [
+      { key: 'title', label: 'Title' },
+      { key: 'summary', label: 'Summary / content', multiline: true, wide: true },
+      { key: 'category_id', label: 'Category ID' },
+      { key: 'branch_id', label: 'Branch ID' },
+    ],
+  };
+  const fields = fieldsByCollection[collection] || [];
+  const editableKeys = new Set(fields.map((field) => field.key));
+  const readOnly = Object.fromEntries(Object.entries(item).filter(([key]) => key !== 'target_collection' && !editableKeys.has(key)));
+  const inputs = fields.map((field) => {
+    const value = item[field.key] ?? '';
+    const control = field.multiline
+      ? `<textarea id="knowledge-edit-${escapeHtml(field.key)}" name="${escapeHtml(field.key)}" rows="${field.key === 'body' || field.key === 'summary' ? 10 : 5}">${escapeHtml(value)}</textarea>`
+      : `<input id="knowledge-edit-${escapeHtml(field.key)}" name="${escapeHtml(field.key)}" type="${field.type || 'text'}" value="${escapeHtml(value)}" />`;
+    return `<label class="editor-field ${field.wide || field.multiline ? 'editor-field-wide' : ''}">${escapeHtml(field.label)}${control}</label>`;
+  }).join('');
+
+  container.innerHTML = `<section class="knowledge-editor">
+    <div class="panel editor-heading">
+      <button type="button" class="secondary-btn" id="knowledge-edit-back">← Back to knowledge</button>
+      <div class="editor-title"><span class="eyebrow">EDIT APPROVED RECORD</span><h3>${escapeHtml(item.title || item.name || 'Knowledge record')}</h3><div class="editor-meta">${collectionBadge(collection)} <span class="muted">Record ID: ${escapeHtml(item.id)}</span></div></div>
+    </div>
+    <form id="knowledge-edit-form" class="panel knowledge-edit-form">
+      <div class="panel-heading"><div><h3>Record details</h3><p>Edit the content fields below. Generated identifiers and system metadata are shown beneath the form.</p></div></div>
+      <div class="editor-fields">${inputs}</div>
+      <div class="editor-actions"><span class="muted" id="knowledge-edit-status"></span><div class="button-row"><button type="button" class="secondary-btn" id="knowledge-edit-cancel">Cancel</button><button type="submit" class="primary-btn">Save changes</button></div></div>
+    </form>
+    <details class="panel editor-metadata" open><summary>Other record information (read-only)</summary><pre>${escapeHtml(JSON.stringify(readOnly, null, 2))}</pre></details>
+  </section>`;
+  const returnToList = async () => {
+    await renderKnowledge();
+    const list = pageMap.knowledge;
+    list.querySelector('#knowledge-collection').value = listState.collection;
+    list.querySelector('#knowledge-category').value = listState.category;
+    list.querySelector('#knowledge-branch').value = listState.branch;
+    const search = list.querySelector('#knowledge-search');
+    if (search && state.searches.knowledge) search.value = state.searches.knowledge;
+    list.querySelector('#knowledge-collection').dispatchEvent(new Event('change'));
+  };
+  container.querySelector('#knowledge-edit-back').addEventListener('click', returnToList);
+  container.querySelector('#knowledge-edit-cancel').addEventListener('click', returnToList);
+  container.querySelector('#knowledge-edit-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const fieldsToSave = {};
+    fields.forEach((field) => {
+      const input = event.currentTarget.elements.namedItem(field.key);
+      fieldsToSave[field.key] = field.type === 'number' ? Number(input.value) : input.value;
+    });
+    const submit = event.currentTarget.querySelector('button[type="submit"]');
+    const status = container.querySelector('#knowledge-edit-status');
+    submit.disabled = true;
+    status.textContent = 'Saving…';
+    try {
+      await api.put(`/api/knowledge/${encodeURIComponent(item.id)}`, fieldsToSave);
+      notify('Record updated.');
+      await renderKnowledge();
+    } catch (error) {
+      status.textContent = error.message;
+      submit.disabled = false;
+    }
+  });
+}
+
 async function renderKnowledge() {
   const container = pageMap.knowledge;
+  const pageToken = (state.knowledgePageToken || 0) + 1;
+  state.knowledgePageToken = pageToken;
   try {
-    const [categories, branches] = await Promise.all([api.get('/api/categories'), api.get('/api/branches')]);
+    // Categories and branches are lookup data that rarely changes — cache
+    // them in module state so filter changes don't re-hitting the API.
+    let categories, branches;
+    if (state.knowledgeLookups) {
+      categories = state.knowledgeLookups.categories;
+      branches = state.knowledgeLookups.branches;
+    } else {
+      [categories, branches] = await Promise.all([
+        api.get('/api/categories'), api.get('/api/branches'),
+      ]);
+      state.knowledgeLookups = { categories, branches };
+    }
+    const records = await api.get('/api/knowledge?include_lookup_records=true');
+    if (state.page !== 'knowledge' || state.knowledgePageToken !== pageToken) return;
     state.knowledgeCategories = categories;
     const catTitle = new Map(categories.map((c) => [c.category_id, c.title || c.name || c.category_id]));
+    const categoryIds = new Set(categories.map((category) => category.category_id).filter(Boolean));
+    const branchLabels = new Map(branches.filter((branch) => branch.branch_id && String(branch.branch_id).trim()).map((branch) => [branch.branch_id, branch.name || branch.branch_id]));
+    const branchIds = new Set(branchLabels.keys());
+    records.forEach((record) => {
+      if (record.category_id) categoryIds.add(record.category_id);
+      if (record.branch_id && String(record.branch_id).trim()) branchIds.add(record.branch_id);
+    });
+    const categoriesForFilter = [...categoryIds].filter(Boolean).sort((a, b) => String(catTitle.get(a) || a).localeCompare(String(catTitle.get(b) || b)));
+    const branchesForFilter = [...branchIds].filter(Boolean).sort((a, b) => String(a).localeCompare(String(b)));
+    const previousFilters = state.knowledgeFilter || {};
+    state.knowledgeFilter = {
+      category: categoryIds.has(previousFilters.category) ? previousFilters.category : '',
+      branch: branchIds.has(previousFilters.branch) ? previousFilters.branch : '',
+      collection: allowedCollections.includes(previousFilters.collection) ? previousFilters.collection : '',
+    };
     container.innerHTML = `<div class="panel knowledge-panel">
       <div class="panel-heading">
         <div>
@@ -801,28 +1051,42 @@ async function renderKnowledge() {
       </div>
       <div class="knowledge-filters grid two-columns">
         <label>Search<input id="knowledge-search" type="search" placeholder="Search TICT records" value="${escapeHtml(state.searches.knowledge || '')}" /></label>
-        <label>Collection<select id="knowledge-collection"><option value="">All TICT collections</option>${allowedCollections.map((c) => `<option value="${c}">${c}</option>`).join('')}</select></label>
-        <label>Category<select id="knowledge-category"><option value="">All categories</option>${categories.map((c) => `<option value="${escapeHtml(c.category_id)}">${escapeHtml(c.title)}</option>`).join('')}</select></label>
-        <label>Branch<select id="knowledge-branch"><option value="">All branches</option>${branches.map((b) => `<option value="${escapeHtml(b.branch_id)}">${escapeHtml(b.name)}</option>`).join('')}</select></label>
+        <label>Collection<select id="knowledge-collection"><option value="">All collections</option>${allowedCollections.map((c) => `<option value="${c}" ${state.knowledgeFilter.collection === c ? 'selected' : ''}>${escapeHtml(knowledgeCollectionLabels[c])}</option>`).join('')}</select></label>
+        <label>Category<select id="knowledge-category"><option value="">All categories</option>${categoriesForFilter.map((id) => `<option value="${escapeHtml(id)}" ${state.knowledgeFilter.category === id ? 'selected' : ''}>${escapeHtml(catTitle.get(id) || id)}</option>`).join('')}</select></label>
+        <label>Branch<select id="knowledge-branch"><option value="">All branches</option>${branchesForFilter.map((id) => `<option value="${escapeHtml(id)}" ${state.knowledgeFilter.branch === id ? 'selected' : ''}>${escapeHtml(branchLabels.get(id) || id)}</option>`).join('')}</select></label>
       </div>
       <div id="knowledge-results" class="table-wrap"></div>
     </div>`;
     const results = container.querySelector('#knowledge-results');
     const countEl = container.querySelector('#knowledge-count');
     const load = async () => {
+      const requestToken = ++state.knowledgeLoadToken;
       const query = new URLSearchParams();
       const search = container.querySelector('#knowledge-search').value.trim();
       state.searches.knowledge = search;
       const categoryId = container.querySelector('#knowledge-category').value;
       const branchId = container.querySelector('#knowledge-branch').value;
       const collection = container.querySelector('#knowledge-collection').value;
+      state.knowledgeFilter = { category: categoryId, branch: branchId, collection };
+      query.set('include_lookup_records', 'true');
       if (search) query.set('search', search);
       if (categoryId) query.set('category_id', categoryId);
       if (branchId) query.set('branch_id', branchId);
       if (collection) query.set('target_collection', collection);
-      const items = await api.get(`/api/knowledge?${query.toString()}`);
+      let items;
+      try {
+        items = await api.get(`/api/knowledge?${query.toString()}`);
+      } catch (error) {
+        if (requestToken === state.knowledgeLoadToken) results.innerHTML = `<div class="empty-state">Could not load records: ${escapeHtml(error.message)}</div>`;
+        return;
+      }
+      if (requestToken !== state.knowledgeLoadToken || state.page !== 'knowledge') return;
+      state.knowledge = items;
       const shown = ensureVisible('knowledge', items.length, 10);
       if (countEl) countEl.textContent = `${items.length} record${items.length === 1 ? '' : 's'}`;
+      items.forEach((item) => {
+        if (item.category_id && !catTitle.has(item.category_id)) catTitle.set(item.category_id, item.category_id);
+      });
       const rows = items.slice(0, shown).map((item) => {
         const catId = item.category_id;
         const catLabel = catId ? (catTitle.get(catId) || catId) : '—';
@@ -832,8 +1096,9 @@ async function renderKnowledge() {
         <td>${catId ? `<span class="badge category-badge ${categoryClass(catId)}" title="${escapeHtml(catId)}">${escapeHtml(catLabel)}</span>` : '<span class="muted">—</span>'}</td>
         <td>${escapeHtml(item.branch_id || '—')}</td>
         <td><div class="row-actions">
-          <button class="secondary-btn action-btn" data-version-id="${escapeHtml(item.id)}" data-version-title="${escapeHtml(item.title || item.name || 'Record')}">Version history</button>
-          <button class="action-btn delete-action" data-knowledge-delete="${escapeHtml(item.id)}" data-knowledge-title="${escapeHtml(item.title || item.name || 'Record')}" title="Delete record" aria-label="Delete record">${icon('trash', 15)}</button>
+          ${['categories', 'branches'].includes(item.target_collection) ? '' : `<button class="secondary-btn action-btn" data-version-id="${escapeHtml(item.id)}" data-version-title="${escapeHtml(item.title || item.name || 'Record')}">Version history</button>`}
+          ${['categories', 'branches'].includes(item.target_collection) ? '' : `<button class="action-btn edit-action" data-knowledge-edit="${escapeHtml(item.id)}" title="Edit record" aria-label="Edit record">${icon('edit', 15)}</button>`}
+          ${['categories', 'branches'].includes(item.target_collection) ? '' : `<button class="action-btn delete-action" data-knowledge-delete="${escapeHtml(item.id)}" data-knowledge-title="${escapeHtml(item.title || item.name || 'Record')}" title="Delete record" aria-label="Delete record">${icon('trash', 15)}</button>`}
         </div></td>
       </tr>`;
       }).join('');
@@ -848,7 +1113,13 @@ async function renderKnowledge() {
           } catch (error) { notify(error.message, 'error'); }
         });
       });
-      results.querySelectorAll('[data-knowledge-delete]').forEach((button) => {
+      results.querySelectorAll('[data-knowledge-edit]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const item = state.knowledge.find((record) => record.id === button.dataset.knowledgeEdit);
+          if (item) showKnowledgeEditor(item);
+        });
+      });
+  results.querySelectorAll('[data-knowledge-delete]').forEach((button) => {
         button.addEventListener('click', async () => {
           if (!confirm(`Delete "${button.dataset.knowledgeTitle}" from the knowledge database? This cannot be undone.`)) return;
           try {
@@ -860,10 +1131,8 @@ async function renderKnowledge() {
       });
     };
     container.querySelector('#knowledge-search').addEventListener('input', () => { resetVisible('knowledge'); load(); });
-    ['change'].forEach((eventName) => {
-      container.querySelector('#knowledge-collection').addEventListener(eventName, () => { resetVisible('knowledge'); load(); });
-      container.querySelector('#knowledge-category').addEventListener(eventName, () => { resetVisible('knowledge'); load(); });
-      container.querySelector('#knowledge-branch').addEventListener(eventName, () => { resetVisible('knowledge'); load(); });
+    ['knowledge-collection', 'knowledge-category', 'knowledge-branch'].forEach((id) => {
+      container.querySelector(`#${id}`).addEventListener('change', () => { resetVisible('knowledge'); load(); });
     });
     await load();
     const ks = container.querySelector('#knowledge-search');
@@ -878,5 +1147,19 @@ async function renderKnowledge() {
 document.querySelectorAll('.nav-item').forEach((button) => {
   button.addEventListener('click', () => showPage(button.dataset.page));
 });
-document.getElementById('refresh-button').addEventListener('click', () => renderPage(state.page));
+document.getElementById('refresh-button').addEventListener('click', () => {
+    // Clear cached lookup data so categories/branches are re-fetched,
+    // then re-render the current page.
+    state.knowledgeLookups = null;
+    renderPage(state.page);
+  });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.page === 'dashboard') renderDashboard();
+});
+window.addEventListener('focus', () => {
+  if (state.page === 'dashboard') renderDashboard();
+});
+setInterval(() => {
+  if (document.visibilityState === 'visible' && state.page === 'dashboard') renderDashboard();
+}, 10000);
 showPage('dashboard');

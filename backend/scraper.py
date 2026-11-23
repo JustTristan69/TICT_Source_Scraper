@@ -4,7 +4,7 @@ Web scraping and content retrieval for the TICT Knowledge Database.
 Responsibilities:
 - Enforce safety checks (public destinations, robots.txt compliance).
 - Fetch page HTML with browser-like headers and resilient fallbacks
-  (WAF/challenge detection and Jina reader proxy for blocked/thin pages).
+  (WAF/challenge detection and CloakBrowser stealth fallback for blocked/thin pages).
 - Provide selector testing and end-to-end source scraping that returns a
   schema-ready extracted payload plus raw HTML for inspection.
 """
@@ -12,11 +12,28 @@ Responsibilities:
 import hashlib
 import ipaddress
 import socket
+import sys
+import asyncio
+if sys.platform == "win32":
+    try:
+        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+    except Exception:
+        pass
 from typing import Any, Dict, List
 from urllib.parse import urlparse
+from html import escape as html_escape
+import re
+try:
+    import pymupdf
+except ImportError:  # pragma: no cover
+    pymupdf = None
 from urllib.robotparser import RobotFileParser
 
 import requests
+try:
+    from cloakbrowser import launch as cloak_launch
+except ImportError:  # pragma: no cover
+    cloak_launch = None
 from bs4 import BeautifulSoup
 
 try:
@@ -53,13 +70,12 @@ HEADERS = {
 # Per-origin robots.txt parser cache to avoid repeated fetches.
 _ROBOTS_CACHE: Dict[str, RobotFileParser] = {}
 
-# Domains that frequently block direct scraping; prefer/allow Jina proxy fallback.
-JINA_PROXY_DOMAINS = {
+# Domains that frequently block direct scraping; prefer CloakBrowser fallback.
+FALLBACK_DOMAINS = {
     "eur-lex.europa.eu",
     "genai.owasp.org",
     "owasp.org",
 }
-JINA_API = "https://r.jina.ai/"
 # HTTP status codes treated as blocked/challenged for fallback handling.
 _BLOCK_STATUS_CODES = {401, 403, 429}
 
@@ -112,50 +128,84 @@ def _is_waf_challenge(html: str) -> bool:
         "attention required",
     ]
     html_lower = html.lower()
-    return any(indicator in html_lower for indicator in waf_indicators)
+    return any(indicator.lower() in html_lower for indicator in waf_indicators)
 
 
-def _fetch_via_jina(url: str, timeout: int = 30) -> str:
-    """Fetch readable markdown/text content via the Jina reader proxy."""
-    proxy_url = f"{JINA_API}{url}"
-    response = requests.get(
-        proxy_url,
-        timeout=timeout,
-        headers={"Accept": "text/plain, text/markdown, */*", "X-Return-Format": "markdown"},
-        allow_redirects=True,
-    )
-    response.raise_for_status()
-    text = response.text or ""
-    if len(text.strip()) < 100:
-        raise ValueError("Proxy fetch returned insufficient content.")
-    return text
-
-
-def _should_try_jina(html: str, hostname: str) -> bool:
-    """Decide whether to attempt the Jina fallback for this response/host."""
+def _should_fallback(html: str, hostname: str) -> bool:
+    """Decide whether to attempt the CloakBrowser fallback for this response/host."""
     if not html or len(html.strip()) < 500:
         return True
     if _is_waf_challenge(html):
         return True
-    return any(hostname == domain or hostname.endswith(f".{domain}") for domain in JINA_PROXY_DOMAINS)
+    return any(hostname == domain or hostname.endswith(f".{domain}") for domain in FALLBACK_DOMAINS)
 
 
-def _try_jina(url: str, timeout: int, current_html: str) -> str:
-    """Attempt Jina fallback and return improved wrapped content or current HTML."""
+def _fetch_via_cloakbrowser(url: str, timeout: int = 30) -> str:
+    """Fetch page HTML using the CloakBrowser stealth Chromium (Playwright API).
+
+    Returns the rendered HTML or raises on failure. Security checks (private
+    destinations, robots.txt) must be performed before calling this helper.
+
+    CloakBrowser requires a free license key (even for the non-Pro build). If
+    no key is configured, this helper raises so callers can fall back to the
+    standard requests-based fetch.
+    """
+    if cloak_launch is None:
+        raise RuntimeError("CloakBrowser is not installed.")
+    import os
+    if not os.environ.get("CLOAKBROWSER_LICENSE_KEY"):
+        # Also check the default key file location.
+        key_file = os.path.join(os.path.expanduser("~"), ".cloakbrowser", "license.key")
+        if not os.path.exists(key_file):
+            raise RuntimeError("CloakBrowser license key not configured; set CLOAKBROWSER_LICENSE_KEY or run 'cloakbrowser login'.")
+    browser = None
     try:
-        jina_content = _fetch_via_jina(url, timeout=timeout)
-        if jina_content and len(jina_content.strip()) > max(len((current_html or "").strip()), 100):
-            return f"<html><body><article><pre>{jina_content}</pre></article></body></html>"
-    except Exception:
-        return current_html or ""
-    return current_html or ""
+        browser = cloak_launch(headless=True, timeout=timeout * 1000)
+        page = browser.new_page()
+        page.goto(url, wait_until="domcontentloaded", timeout=timeout * 1000)
+        # Allow dynamic content to settle briefly.
+        try:
+            page.wait_for_timeout(1500)
+        except Exception:
+            pass
+        html = page.content()
+        return html or ""
+    finally:
+        if browser is not None:
+            try:
+                browser.close()
+            except Exception:
+                pass
 
+
+def _pdf_to_text(pdf_bytes: bytes) -> str:
+    # Extract readable text from a PDF, enforcing basic size/page safety limits.
+    if pymupdf is None:
+        raise ValueError("PDF support is unavailable; install the PyMuPDF dependency.")
+    if len(pdf_bytes) > 25 * 1024 * 1024:
+        raise ValueError("PDF is larger than the 25 MB scraping limit.")
+    try:
+        document = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    except Exception as exc:
+        raise ValueError("The URL returned an invalid or unreadable PDF.") from exc
+    if document.page_count > 500:
+        document.close()
+        raise ValueError("PDF exceeds the 500-page extraction limit.")
+    try:
+        text = "\n\n".join(page.get_text("text") for page in document)
+    finally:
+        document.close()
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if not text:
+        raise ValueError("The PDF contains no extractable text. Scanned/image-only PDFs are not supported yet.")
+    return text
 
 def fetch_html(url: str, timeout: int = 15) -> str:
     """Fetch and return readable HTML for a public URL.
 
     Enforces safety/robots rules, performs direct fetch, and falls back to
-    Jina when blocked, challenged, or content is insufficient.
+    CloakBrowser when blocked, challenged, or content is insufficient.
     """
     if is_private_or_local_destination(url):
         raise ValueError("Scraping local or private network destinations is not allowed.")
@@ -184,6 +234,27 @@ def fetch_html(url: str, timeout: int = 15) -> str:
     if not _ROBOTS_CACHE[origin].can_fetch("*", url):
         raise ValueError("The source site's robots.txt disallows scraping this URL.")
     
+    if urlparse(url).path.lower().endswith(".pdf"):
+        try:
+            pdf_response = requests.get(url, timeout=timeout, headers=HEADERS, allow_redirects=True, stream=True)
+            pdf_response.raise_for_status()
+            content_length = int(pdf_response.headers.get("Content-Length", "0") or 0)
+            if content_length > 25 * 1024 * 1024:
+                raise ValueError("PDF is larger than the 25 MB scraping limit.")
+            pdf_bytes = bytearray()
+            for chunk in pdf_response.iter_content(chunk_size=64 * 1024):
+                pdf_bytes.extend(chunk)
+                if len(pdf_bytes) > 25 * 1024 * 1024:
+                    raise ValueError("PDF is larger than the 25 MB scraping limit.")
+            if is_private_or_local_destination(pdf_response.url):
+                raise ValueError("PDF redirect points to a local or private network destination.")
+            if not ("application/pdf" in pdf_response.headers.get("Content-Type", "").lower() or bytes(pdf_bytes[:5]) == b"%PDF-"):
+                raise ValueError("The .pdf URL did not return a PDF document.")
+            text = _pdf_to_text(bytes(pdf_bytes))
+            title = BeautifulSoup(urlparse(url).path.split("/")[-1], "html.parser").get_text() or "PDF document"
+            return f"<html><head><title>{html_escape(title)}</title></head><body><pre>{html_escape(text)}</pre></body></html>"
+        except requests.RequestException as exc:
+            raise ValueError(f"Could not fetch PDF: {exc}") from exc
     # Try direct fetch with browser-like headers
     html = ""
     direct_error: Exception | None = None
@@ -200,21 +271,41 @@ def fetch_html(url: str, timeout: int = 15) -> str:
             direct_error = requests.HTTPError(f"{response.status_code} blocked", response=response)
         else:
             response.raise_for_status()
+            content_type = response.headers.get("Content-Type", "").lower()
+            is_pdf = "application/pdf" in content_type or response.content[:5] == b"%PDF-" or urlparse(response.url).path.lower().endswith(".pdf")
+            if is_pdf:
+                if is_private_or_local_destination(response.url):
+                    raise ValueError("PDF redirect points to a local or private network destination.")
+                if len(response.content) > 25 * 1024 * 1024:
+                    raise ValueError("PDF is larger than the 25 MB scraping limit.")
+                pdf_text = _pdf_to_text(response.content)
+                title = BeautifulSoup(urlparse(url).path.split("/")[-1], "html.parser").get_text() or "PDF document"
+                return f"<html><head><title>{html_escape(title)}</title></head><body><pre>{html_escape(pdf_text)}</pre></body></html>"
             html = response.text
     except requests.HTTPError as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
-        if status in _BLOCK_STATUS_CODES or any(domain in hostname for domain in JINA_PROXY_DOMAINS):
+        if status in _BLOCK_STATUS_CODES or any(domain in hostname for domain in FALLBACK_DOMAINS):
             direct_error = exc
         else:
             raise
     except requests.RequestException as exc:
         direct_error = exc
 
-    # Fallback to Jina reader proxy for blocked/challenged/insufficient direct content
-    if direct_error is not None or _should_try_jina(html, hostname):
-        proxied = _try_jina(url, timeout=max(timeout, 30), current_html=html)
-        if proxied and len(proxied.strip()) >= 100:
-            html = proxied
+    # Fallback to CloakBrowser stealth Chromium for blocked/challenged/insufficient content.
+    if direct_error is not None or _should_fallback(html, hostname):
+        try:
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(_fetch_via_cloakbrowser, url, timeout=max(timeout, 30))
+                cloaked = future.result(timeout=max(timeout, 30) + 10)
+            if cloaked and len(cloaked.strip()) >= 100:
+                html = cloaked
+                direct_error = None
+        except Exception as exc:
+            # CloakBrowser unavailable (no license key, not installed, etc.) — fall back
+            # to the standard requests result; keep original error only if no content.
+            if direct_error is None and not html:
+                direct_error = exc
 
     if direct_error is not None and (not html or len(html.strip()) < 100):
         raise direct_error
@@ -261,13 +352,28 @@ def scrape_source(source: Dict[str, Any]) -> Dict[str, Any]:
     section detection. No manual selectors or configuration needed.
     """
     html = fetch_html(source["url"])
+    if not html or len(html.strip()) < 30:
+        raise ValueError("Scraping returned insufficient content.")
     detected = detect_target_collection(html, source["url"])
     target_collection = detected
     context = derive_context(source["url"], target_collection)
     context["url"] = source["url"]
+    # Preserve the originating source so knowledge records can be linked back.
+    context["source_id"] = str(source.get("_id"))
+    context["source_name"] = source.get("name")
     
     # Call the extractor to generate the full payload with universal extraction
     payload = extract_tict_payload(html, target_collection, {}, context)
+    
+    # Use the source's user-provided name as the record title/name (not the scraped page title).
+    source_name = source.get("name")
+    if source_name:
+        if target_collection in {"categories", "courses", "sources"}:
+            payload["title"] = source_name
+        elif target_collection == "branches":
+            payload["name"] = source_name
+        elif target_collection == "coursesSections":
+            payload["title"] = source_name
     
     # Include raw HTML for debugging/viewing
     payload["_raw_html"] = html

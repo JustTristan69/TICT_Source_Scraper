@@ -19,6 +19,7 @@ NATURAL_KEYS = {
     "branches": "branch_id",
     "courses": "course_id",
     "coursesSections": "section_id",
+    "sources": "source_id",
 }
 # Display/title field per collection used for similarity checks.
 DISPLAY_FIELDS = {
@@ -26,6 +27,7 @@ DISPLAY_FIELDS = {
     "branches": ("name",),
     "courses": ("title",),
     "coursesSections": ("title",),
+    "sources": ("title",),
 }
 
 
@@ -34,7 +36,7 @@ def _comparable(record: Dict[str, Any]) -> Dict[str, Any]:
     return {
         key: value
         for key, value in record.items()
-        if key not in {"_id", "created_at", "content_hash"}
+        if key not in {"_id", "created_at", "content_hash", "_raw_html", "_full_text", "_extracted_sections"}
     }
 
 
@@ -60,7 +62,17 @@ def compare_tict_record(
     display_field = DISPLAY_FIELDS[target_collection][0]
 
     for item in existing_items:
-        if item.get(natural_key) == payload.get(natural_key):
+        same_natural_id = item.get(natural_key) == payload.get(natural_key)
+        # The source registry and the scraped-source knowledge records share the
+        # `sources` collection. A scrape's source_id is the registry document _id,
+        # so recognize that registry entry as the same record even if it predates
+        # the source_id field being added to its document.
+        same_source_document = (
+            target_collection == "sources"
+            and payload.get(natural_key) is not None
+            and str(item.get("_id")) == str(payload.get(natural_key))
+        )
+        if same_natural_id or same_source_document:
             same_id = item
             break
         score = _similarity(item.get(display_field), payload.get(display_field))
@@ -68,8 +80,28 @@ def compare_tict_record(
             similar_item, similar_score = item, score
 
     if same_id:
-        old_hash = content_hash_for_record(_comparable(same_id))
-        new_hash = content_hash_for_record(_comparable(payload))
+        old_comparable = _comparable(same_id)
+        new_comparable = _comparable(payload)
+        if target_collection == "sources":
+            # `sources` also holds scraper configuration. Compare only schema
+            # fields from extracted knowledge (e.g. ignore URL/raw scrape fields),
+            # mapping registry identity/name and schema defaults for comparison.
+            knowledge_fields = {"source_id", "title", "category_id", "branch_id", "summary"}
+            new_comparable = {key: value for key, value in new_comparable.items() if key in knowledge_fields}
+            source_defaults = {
+             
+                "source_id": str(same_id.get("_id")),
+                "title": same_id.get("name"),
+                "category_id": "",
+                "branch_id": "general",
+                "summary": "",
+            }
+            old_comparable = {
+                key: same_id.get(key, source_defaults.get(key))
+                for key in new_comparable
+            }
+        old_hash = content_hash_for_record(old_comparable)
+        new_hash = content_hash_for_record(new_comparable)
         identical = old_hash == new_hash
         return {
             "change_type": "duplicate" if identical else "updated",
@@ -82,11 +114,14 @@ def compare_tict_record(
             "similarity_score": 1.0,
         }
 
-    if similar_item and similar_score >= 0.88:
+    # Only flag a conflict when another record is nearly identical by name but has
+    # a different identifier. A moderate/partial title overlap is common for
+    # related pages (e.g. OWASP LLM Top 10 entries) and should be treated as new.
+    if similar_item and similar_score >= 0.97:
         return {
             "change_type": "conflict",
             "target_id": str(similar_item.get("_id")),
-            "reason": f"A record with a similar {display_field} exists under a different {natural_key}.",
+            "reason": f"A record with a very similar {display_field} exists under a different {natural_key}.",
             "similarity_score": round(similar_score, 3),
         }
 
@@ -94,7 +129,7 @@ def compare_tict_record(
         "change_type": "new",
         "target_id": None,
         "reason": f"No {target_collection} record has the same {natural_key}.",
-        "similarity_score": 0.0,
+        "similarity_score": round(similar_score, 3) if similar_item else 0.0,
     }
 
 

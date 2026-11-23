@@ -1,6 +1,0 @@
-INFO:     Started server process [24764]
-INFO:     Waiting for application startup.
-INFO:     Application startup complete.
-ERROR:    [Errno 10048] error while attempting to bind on address ('127.0.0.1', 8765): elk socketadres (protocol/netwerkadres/poort) kan normaal slechts één keer worden gebruikt
-INFO:     Waiting for application shutdown.
-INFO:     Application shutdown complete.

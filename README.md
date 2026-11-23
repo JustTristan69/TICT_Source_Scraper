@@ -48,11 +48,12 @@ The extractor is **universal**: it works without manual CSS selectors by detecti
 - **Simple source onboarding:** submit a source with just a name and public URL.
 - **Source governance:** source requests are staged in `source_proposals` and must be approved before appearing in `sources`.
 - **Safe scraping:** blocks local/private destinations, respects `robots.txt`, enforces a per-source cooldown (30 seconds), and reports errors explicitly.
-- **Resilient fetching:** browser-like headers, redirect handling, WAF/challenge detection, and Jina Reader fallback (`https://r.jina.ai/`) for blocked/thin/challenged responses or known difficult domains.
+- **Resilient fetching:** browser-like headers, redirect handling, WAF/challenge detection, and CloakBrowser stealth Chromium fallback for blocked/thin/challenged responses or known difficult domains (replaces Jina Reader).
 - **Universal extraction:** automatic target-collection detection and field extraction (title/name, description/summary/body, identifiers/slugs/order) for whole documents; computes complete readable full-page text (`_full_text`).
 - **Schema-driven records:** TICT domain records validated against strict Pydantic models (`categories`, `branches`, `courses`, `coursesSections`).
 - **Change detection:** compares scraped records with existing data to classify proposals as `new`, `updated`, `duplicate`, or `conflict`.
 - **Human review workflow:** pending-only Review Center with per-item and bulk actions, compare-with-existing details, and reasoned failure feedback.
+- **Security review:** source URLs are analyzed with the community-maintained VirusTotal `vt-py` client; approvals require a completed scan with zero malicious/suspicious detections. Configure `VIRUSTOTAL_API_KEY`. VirusTotal receives the public source URL, and scan outages/quota failures are fail-closed as unavailable.
 - **Version history:** snapshots saved on approval (including pre-update state for updates) and viewable per knowledge record.
 - **Knowledge browsing UI:** search/filter by text, collection, category, and branch; paginated (load more) listings; category and collection color badges for clear visual grouping.
 - **Versioned API:** canonical `/api/v1/*` endpoints with legacy `/api/*` compatibility, OpenAPI/Swagger docs at `/docs`.
@@ -64,20 +65,36 @@ The extractor is **universal**: it works without manual CSS selectors by detecti
 
 ```
 .
-├─ .env.example                 # Example MongoDB configuration
+├─ .env                       # Local environment configuration (gitignored)
+├─ .gitignore
+├─ pyproject.toml             # Modern Python packaging + tooling config
+├─ Makefile                   # Common dev tasks (install, test, lint, run)
 ├─ README.md
 ├─ sample_data/
 │  └─ sample_article.html       # Sample HTML used by tests
+├─ qa/                         # Playwright QA scripts
+│  ├─ qa_dashboard_vt.mjs
+│  ├─ qa_knowledge_editor.mjs
+│  └─ qa_source_security_review.mjs
 ├─ tests/
-│  └─ test_app.py               # Automated tests (extraction, comparison, approval, API)
+│  ├─ __init__.py
+│  ├─ conftest.py
+│  ├─ test_approval.py
+│  ├─ test_extraction_and_comparison.py
+│  ├─ test_knowledge_filters.py
+│  ├─ test_sources_and_scraping.py
+│  └─ test_virustotal_api.py
 └─ backend/
-   ├─ requirements.txt          # Python dependencies
+   ├─ __init__.py
+   ├─ requirements.txt          # Python dependencies (also in pyproject.toml)
+   ├─ cache.py                  # Thread-safe TTL response cache with prefix invalidation
    ├─ main.py                   # FastAPI app, API routes, orchestration, UI serving
    ├─ database.py               # MongoDB connection/init, env loading, in-memory test double
    ├─ scraper.py                # URL safety checks, robots.txt, fetching + fallbacks
    ├─ extractor.py              # HTML/text extraction, collection detection, schema validation
    ├─ comparator.py             # Compare scraped vs existing -> new/updated/duplicate/conflict
    ├─ approval.py               # Sanitize/apply proposals, snapshots, bulk approval logic
+   ├─ security_scan.py          # VirusTotal-backed source URL security scans
    └─ static/
       ├─ index.html             # Frontend UI shell
       ├─ app.js                 # Frontend state, API client, rendering and interactions
@@ -90,8 +107,10 @@ The extractor is **universal**: it works without manual CSS selectors by detecti
 | Module | Responsibility |
 |---|---|
 | `backend/main.py` | Defines the FastAPI app (lifespan/init), request models, serialization/helpers, and all route handlers for health, dashboard, sources, source proposals, scraping/runs, content proposals, and knowledge. Mounts `/static` and serves the UI at `/`. |
+| `backend/cache.py` | Thread-safe, TTL-based response cache with prefix-aware invalidation. Used by read endpoints to avoid redundant database calls. |
 | `backend/database.py` | Loads `.env`, manages the cached MongoDB client/database, initializes collections/schema adjustments/indexes, and provides `MemoryDatabase`/`MemoryCollection` for tests. |
-| `backend/scraper.py` | Validates destinations (public only), checks `robots.txt`, fetches pages with browser-like headers, detects WAF/challenges and blocked statuses, applies Jina fallback when needed, and returns extracted payloads (including `_raw_html`). |
+| `backend/scraper.py` | Validates destinations (public only), checks `robots.txt`, fetches pages with browser-like headers, detects WAF/challenges and blocked statuses, applies CloakBrowser stealth Chromium fallback when needed, and returns extracted payloads (including `_raw_html`). |
+| `backend/security_scan.py` | Submits source URLs through the VirusTotal `vt-py` SDK and produces explainable accept/flag/unavailable results. |
 | `backend/extractor.py` | Normalizes text/slugs, detects target collection and URL-derived context, extracts title/description/body and heading-based sections, produces full readable text, validates records against strict TICT schemas, and computes content hashes. |
 | `backend/comparator.py` | Compares a candidate payload against existing records by natural key and similarity to determine `new`, `updated`, `duplicate`, or `conflict`. |
 | `backend/approval.py` | Strips internal fields, enforces schema-allowed keys, auto-provisions missing categories/branches/courses where needed, applies approved new/updated proposals, saves version snapshots, and implements bulk approval operations. |
@@ -112,6 +131,7 @@ The extractor is **universal**: it works without manual CSS selectors by detecti
   - Relaxes/aligns the `sources` collection validator (to allow `target_collection` to be absent/null for auto-detected sources) when possible.
   - Ensures collections exist and creates required indexes (including unique indexes on natural keys: `category_id`, `branch_id`, `course_id`, `section_id`).
 - The app mounts static assets at `/static`, serves the UI at `/`, and exposes versioned routes under `/api/v1` (and legacy `/api`).
+- **Caching:** read endpoints use `backend/cache.py` — a thread-safe, TTL-based cache (default 30s) with prefix-aware invalidation. Any write operation clears the cache so responses stay consistent.
 
 ### 2. Source submission and source review
 
@@ -146,7 +166,7 @@ Implemented in `backend/scraper.py`:
 - **robots.txt compliance:** robots rules are fetched and cached per origin; disallowed URLs are not scraped. Redirecting robots responses are treated as unsafe; server errors propagate.
 - **Direct fetch:** uses browser-like headers and a timeout. Certain HTTP responses (e.g. 401/403/429) are treated as blocked.
 - **WAF/challenge detection:** responses containing common challenge/interstitial indicators are treated as unreadable direct content.
-- **Fallback (Jina Reader):** `https://r.jina.ai/<url>` is attempted when the direct response is blocked, challenged, too thin, or the host is in a known set (e.g. `eur-lex.europa.eu`, `genai.owasp.org`, `owasp.org`). Returned markdown/text is wrapped for downstream extraction when it provides sufficient content.
+- **Fallback (CloakBrowser):** a stealth Chromium browser (CloakBrowser) is attempted when the direct response is blocked, challenged, too thin, or the host is in a known set (e.g. `eur-lex.europa.eu`, `genai.owasp.org`, `owasp.org`). The rendered HTML is passed to the extractor; requires the CloakBrowser package and (for full stealth features) a free license key from cloakbrowser.dev.
 - **Result requirement:** scraping fails if no readable content can be obtained.
 
 ### 5. Extraction and record mapping
@@ -258,7 +278,7 @@ The UI is a single-page app with the following views:
 - **Sources:** manage approved sources. Submit new source requests (name + URL), search/filter listings, and perform actions per source: info, full text, scrape, edit, enable/disable (clear icon + state color), delete. Paginated with “Load more”.
 - **Scraping History:** view recent runs (status, timing, counts, errors), search, and open stored scraped content/details. Paginated.
 - **Review Center:** pending-only workflow.
-  - **Source requests:** approve/reject individually or approve all pending requests.
+  - **Source requests:** review VirusTotal URL scan verdict, detections, score, and data-sharing scope; approve/reject individually or approve scanned-and-accepted requests.
   - **Content changes:** inspect proposed records (including full content and compare-with-existing), approve/reject/defer individually, or approve all approvable pending changes; results include failure reasons when applicable.
   - Separate search bars and pagination for each section; category/collection badges aid scanning.
 - **Knowledge Database:** browse approved records with search and filters (collection/category/branch), category/collection color coding, pagination, per-record version history, and delete actions (with confirmation).
@@ -274,37 +294,33 @@ The UI is a single-page app with the following views:
 
 ### 1. Configure environment
 
-From the project root, create a `.env` file (you can copy the example):
-
-**Windows (PowerShell):**
-```powershell
-Copy-Item .env.example .env
-```
-
-**macOS/Linux:**
-```bash
-cp .env.example .env
-```
+From the project root, create a `.env` file (the repository ships with a `.env` that uses placeholders; replace the VirusTotal key with your own):
 
 Default values:
 ```env
 MONGODB_URI=mongodb://localhost:27017
 MONGODB_DATABASE=tict_poc
+VIRUSTOTAL_API_KEY=your_virustotal_api_key
 ```
+
+Source review uses the VirusTotal public API. Configure your API key to enable scans; source URLs are submitted to VirusTotal. If the scan is unavailable (missing key, API quota, network/API error, or incomplete result), the request remains pending and cannot be approved until resubmitted after a successful scan.
 
 ### 2. Install dependencies
 
 ```powershell
-cd backend
-python -m pip install -r requirements.txt
+make install
+# or
+cd backend && python -m pip install -r requirements.txt
 ```
 
 ### 3. Start the application
 
-Run from the `backend` directory:
+Run from the project root:
 
 ```powershell
-python -m uvicorn main:app --reload --port 8001
+make dev
+# or
+cd backend && python -m uvicorn main:app --reload --port 8001
 ```
 
 - UI: http://localhost:8001
@@ -321,7 +337,9 @@ MongoDB must be reachable at startup; connection issues are reported explicitly 
 Run from the project root:
 
 ```powershell
-python -m pytest tests/test_app.py -q
+make test
+# or
+python -m pytest -q
 ```
 
 Or run the full test suite:
@@ -340,9 +358,10 @@ The tests use an in-memory database test double and local sample data, so they d
 - **`Document failed validation` when approving/creating sources:** restart the backend so startup can apply the relaxed `sources` validator for auto-detected sources.
 - **Stale UI after changes:** ensure only one backend instance is running (port bind errors like `Errno 10048` indicate another instance) and hard-refresh the browser (Ctrl+F5).
 - **Scrape blocked by safety rules:** local/private-network URLs are rejected; URLs disallowed by `robots.txt` will not be scraped.
-- **429 “Please wait before scraping this source again”:** each source has a 30-second scrape cooldown.
-- **Blocked/WAF-protected sites:** the scraper attempts direct fetch first and may fall back to the Jina Reader proxy; some sites may still be unavailable if no readable content can be obtained.
+- **429 "Please wait before scraping this source again":** each source has a 30-second scrape cooldown.
+- **Blocked/WAF-protected sites:** the scraper attempts direct fetch first and may fall back to the CloakBrowser stealth Chromium; some sites may still be unavailable if no readable content can be obtained. CloakBrowser requires a (free) license key for full stealth features.
 - **Proposals not auto-applied:** `duplicate` and `conflict` proposals cannot be applied automatically and must be handled manually (e.g. reject/defer or resolve underlying data).
-- **Knowledge total/count:** the Knowledge view loads all matching records for accurate totals and paginates client-side (“Load more”).
+- **Knowledge total/count:** the Knowledge view loads all matching records for accurate totals and paginates client-side ("Load more").
+- **Cache:** read endpoints cache responses for 30 seconds. Any mutating operation (submit, approve, reject, defer, scrape, update, delete) clears the cache so the UI stays consistent. To force fresh data, refresh the page or use the Refresh button.
 
 ---

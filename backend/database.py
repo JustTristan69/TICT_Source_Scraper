@@ -131,6 +131,10 @@ def initialize_database() -> None:
     for collection_name, keys in indexes.items():
         for key in keys:
             db[collection_name].create_index([key])
+    try:
+        db["sources"].create_index([("url", 1)], unique=True, sparse=True)
+    except Exception:
+        pass
     for collection_name, field in (
         ("categories", "category_id"),
         ("branches", "branch_id"),
@@ -140,6 +144,7 @@ def initialize_database() -> None:
         db[collection_name].create_index(
             field,
             unique=True,
+            sparse=True,
             name=f"{field}_unique",
         )
 
@@ -163,12 +168,22 @@ class MemoryCollection:
         return value
 
     def _matches(self, item: Dict[str, Any], query: Optional[Dict[str, Any]]) -> bool:
-        """Evaluate a minimal Mongo-style query ($or and equality)."""
+        """Evaluate a minimal Mongo-style query ($or, $in, $ne and equality)."""
         if not query:
             return True
         for key, expected in query.items():
-            if key == "$or":
+            if isinstance(expected, dict) and "$exists" in expected:
+                exists = self._value(item, key) is not None
+                if exists != expected["$exists"]:
+                    return False
+            elif key == "$or":
                 if not any(self._matches(item, part) for part in expected):
+                    return False
+            elif isinstance(expected, dict) and "$in" in expected:
+                if self._value(item, key) not in expected["$in"]:
+                    return False
+            elif isinstance(expected, dict) and "$ne" in expected:
+                if self._value(item, key) == expected["$ne"]:
                     return False
             elif self._value(item, key) != expected:
                 return False
@@ -198,7 +213,14 @@ class MemoryCollection:
         for item in self.items:
             if self._matches(item, query):
                 item.update(update.get("$set", update))
+                for key in update.get("$unset", {}):
+                    item.pop(key, None)
                 return type("UpdateResult", (), {"matched_count": 1, "modified_count": 1})()
+        if upsert:
+            new_doc = dict(query)
+            new_doc.update(update.get("$set", update))
+            self.items.append(new_doc)
+            return type("UpdateResult", (), {"matched_count": 0, "modified_count": 1})()
         return type("UpdateResult", (), {"matched_count": 0, "modified_count": 0})()
 
     def delete_one(self, query):
@@ -208,6 +230,12 @@ class MemoryCollection:
                 del self.items[index]
                 return type("DeleteResult", (), {"deleted_count": 1})()
         return type("DeleteResult", (), {"deleted_count": 0})()
+
+    def delete_many(self, query=None):
+        """Delete all matching documents and return a result with deleted_count."""
+        before = len(self.items)
+        self.items = [item for item in self.items if not self._matches(item, query)]
+        return type("DeleteResult", (), {"deleted_count": before - len(self.items)})()
 
     def count_documents(self, query=None):
         """Return the number of documents matching query."""
