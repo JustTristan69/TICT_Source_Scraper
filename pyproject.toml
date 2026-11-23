@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tict-knowledge-database"
+version = "1.0.0"
+description = "Versioned REST API for source ingestion, scraping, review, and knowledge management."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "TICT Knowledge Database" }]
+keywords = ["fastapi", "mongodb", "scraping", "tict"]
+
+dependencies = [
+    "fastapi==0.115.6",
+    "uvicorn==0.30.6",
+    "pymongo==4.10.1",
+    "pydantic==2.10.6",
+    "requests==2.32.3",
+    "beautifulsoup4==4.12.3",
+    "PyMuPDF>=1.24.0",
+    "vt-py==0.22.0",
+    "pytest==8.3.4",
+    "cloakbrowser>=0.7.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.5.0",
+    "mypy>=1.10.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["backend*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true

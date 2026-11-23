@@ -4,4 +4,7 @@ pymongo==4.10.1
 pydantic==2.10.6
 requests==2.32.3
 beautifulsoup4==4.12.3
+PyMuPDF>=1.24.0
+vt-py==0.22.0
 pytest==8.3.4
+cloakbrowser>=0.7.2

@@ -17,6 +17,7 @@ NATURAL_KEYS = {
     "branches": "branch_id",
     "courses": "course_id",
     "coursesSections": "section_id",
+    "sources": "source_id",
 }
 def _strip_internal_fields(payload: Dict[str, Any], target_collection: str) -> Dict[str, Any]:
     """Remove internal/scrape-only fields and keep only schema-allowed keys."""
@@ -47,7 +48,7 @@ def _save_snapshot(collection_name: str, document: Dict[str, Any], version_numbe
         snapshot=document,
         approved_at=utc_now(),
     )
-    get_database()["versions"].insert_one({"_id": str(uuid4()), **version.model_dump()})
+    get_database()["versions"].update_one({"collection_name": collection_name, "document_id": str(document["_id"]), "version_number": version_number}, {"$set": {k: v for k, v in version.model_dump().items() if k != "_id"}}, upsert=True)
 def _ensure_category(db, category_id: str) -> str:
     """Ensure a category exists; auto-create a placeholder when missing."""
     category_id = (category_id or "").strip() or "uncategorized"
@@ -123,21 +124,72 @@ def approve_proposal(proposal_id: str) -> Dict[str, Any]:
             db["courses"].insert_one({"_id": str(uuid4()), **stub})
             _save_snapshot("courses", db["courses"].find_one({"course_id": course_id}), 1)
     if change_type == "new":
-        if target.find_one({NATURAL_KEYS[target_collection]: payload[NATURAL_KEYS[target_collection]]}):
-            raise ValueError("A TICT record with this identifier already exists; rescrape to compare it.")
-        document = {"_id": str(uuid4()), **payload}
-        target.insert_one(document)
-        _save_snapshot(target_collection, document, 1)
+        natural_key = NATURAL_KEYS[target_collection]
+        natural_value = payload.get(natural_key)
+        existing = target.find_one({natural_key: natural_value}) if natural_value is not None else None
+        if not existing and target_collection == "sources":
+            # The source registry record is already stored in this same
+            # collection. Scrapes identify it by the source document's _id.
+            existing = _find_by_id(target, str(natural_value)) if natural_value is not None else None
+            if not existing:
+                url = payload.get("url")
+                if url:
+                    existing = target.find_one({"url": url})
+        natural_value = payload.get(natural_key)
+        if not natural_value:
+            raise ValueError("Cannot approve a proposal with an empty identifier.")
+        if existing:
+            document = {**existing, **payload, "_id": existing["_id"]}
+            if target_collection == "sources":
+                # Keep source-registry configuration (url, enabled, selectors,
+                # name, etc.) while adding the approved knowledge fields.
+                target.update_one({"_id": existing["_id"]}, {"$set": payload})
+                version_number = db["versions"].count_documents(
+                    {"collection_name": target_collection, "document_id": str(existing["_id"])}
+                ) + 1
+                _save_snapshot(target_collection, document, version_number)
+            else:
+                target.replace_one({"_id": existing["_id"]}, document, upsert=True)
+                _save_snapshot(target_collection, document, 1)
+        else:
+            document = {"_id": str(uuid4()), **payload}
+            target.insert_one(document)
+            _save_snapshot(target_collection, document, 1)
     else:
         target_id = proposal.get("target_id")
+        natural_value = payload.get(NATURAL_KEYS[target_collection])
         existing = _find_by_id(target, target_id) if target_id else None
+        # Fallback: locate by natural key if target_id is stale/missing.
+        if not existing and natural_value is not None:
+            existing = target.find_one({NATURAL_KEYS[target_collection]: natural_value})
         if not existing:
             raise ValueError("The record to update no longer exists.")
-        if existing.get(NATURAL_KEYS[target_collection]) != payload.get(NATURAL_KEYS[target_collection]):
+        same_source_registry_record = (
+            target_collection == "sources"
+            and str(existing.get("_id")) == str(natural_value)
+        )
+        if existing.get(NATURAL_KEYS[target_collection]) != natural_value and not same_source_registry_record:
             raise ValueError("An update proposal cannot change the record's TICT identifier.")
+        if same_source_registry_record:
+            # Keep the source registry configuration; only apply extracted content.
+            payload = {key: value for key, value in payload.items() if key in {"source_id", "title", "summary", "content_hash"}}
+            payload["source_id"] = str(existing["_id"])
+            payload["title"] = proposal.get("payload", {}).get("title") or existing.get("name", "Unnamed source")
+            payload.setdefault("summary", "")
+            payload.setdefault("content_hash", "")
+            payload = validate_tict_record(target_collection, payload)
+            existing = {
+                **existing,
+                "source_id": str(existing["_id"]),
+                "title": existing.get("name", "Unnamed source"),
+                "category_id": "",
+                "branch_id": "general",
+                "summary": "",
+                "content_hash": "",
+            }
         if target_collection == "categories":
-            payload["created_at"] = existing.get("created_at", payload["created_at"])
-        document = {"_id": existing["_id"], **payload}
+            payload["created_at"] = existing.get("created_at", payload.get("created_at"))
+        document = {**existing, **payload, "_id": existing["_id"]}
         existing_versions = db["versions"].count_documents(
             {"collection_name": target_collection, "document_id": str(existing["_id"])}
         )
@@ -218,17 +270,18 @@ def bulk_approve_pending_source_proposals(confirmed: bool) -> Dict[str, Any]:
     failed = []
     for proposal in pending:
         try:
-            # Inline logic mirroring endpoint behavior
             stored = dict(proposal.get("payload") or {})
             stored.setdefault("name", "Unnamed source")
             stored.setdefault("url", "")
             stored.setdefault("enabled", True)
-            if not stored.get("url"):
+            url = stored.get("url")
+            if not isinstance(url, str) or not url.strip():
                 failed.append({"id": str(proposal.get("_id")), "error": "Missing URL"})
                 continue
-            if db["sources"].find_one({"url": stored["url"]}):
-                proposals.update_one({"_id": proposal["_id"]}, {"$set": {"status": "rejected", "reviewed_at": utc_now(), "error": "Source URL already approved"}})
-                failed.append({"id": str(proposal.get("_id")), "error": "Source URL already approved"})
+            existing = db["sources"].find_one({"url": url})
+            if existing:
+                proposals.update_one({"_id": proposal["_id"]}, {"$set": {"status": "approved", "reviewed_at": utc_now(), "approved_source_id": str(existing["_id"]), "note": "Source URL already approved"}})
+                approved_sources.append(existing)
                 continue
             source = {"_id": str(uuid4()), **stored, "last_scraped_at": None}
             db["sources"].insert_one(source)

@@ -46,64 +46,6 @@
       </main>
     </div>
 
-    <template id="source-form-template">
-      <div class="panel">
-        <h3>Add TICT Source</h3>
-        <form id="source-form" class="source-form">
-          <div class="grid two-columns">
-            <label>
-              Name
-              <input type="text" name="name" required />
-            </label>
-            <label>
-              URL
-              <input type="url" name="url" required />
-            </label>
-            <label>
-              Target collection
-              <select name="target_collection">
-                <option value="categories">categories</option>
-                <option value="branches">branches</option>
-                <option value="courses" selected>courses</option>
-                <option value="coursesSections">coursesSections</option>
-              </select>
-            </label>
-            <label>
-              Enabled
-              <select name="enabled">
-                <option value="true">Yes</option>
-                <option value="false">No</option>
-              </select>
-            </label>
-          </div>
-          <div class="grid two-columns">
-            <label>Related category_id<input type="text" name="category_id" /></label>
-            <label>Related branch_id<input type="text" name="branch_id" /></label>
-            <label>Related course_id (sections)<input type="text" name="course_id" /></label>
-            <label>Section order<input type="number" name="section_order" value="0" /></label>
-          </div>
-          <div class="selector-box">
-            <h4>CSS Selectors</h4>
-            <div class="grid two-columns selectors-grid">
-              <label>Title / name<input type="text" name="selector-title" value="h1" /></label>
-              <label>Description<input type="text" name="selector-description" /></label>
-              <label>Summary / section body<input type="text" name="selector-body" value="article, main" /></label>
-              <label>category_id<input type="text" name="selector-category_id" /></label>
-              <label>branch_id<input type="text" name="selector-branch_id" /></label>
-              <label>course_id<input type="text" name="selector-course_id" /></label>
-              <label>section_id<input type="text" name="selector-section_id" /></label>
-              <label>Slug<input type="text" name="selector-slug" /></label>
-              <label>order<input type="text" name="selector-order" /></label>
-            </div>
-          </div>
-          <div class="button-row">
-            <button type="button" id="test-source-selectors" class="secondary-btn">Test Selectors</button>
-            <button type="submit" class="primary-btn">Save Source</button>
-          </div>
-        </form>
-      </div>
-    </template>
-
     <dialog id="scraped-content-dialog" class="content-dialog">
       <div class="dialog-header">
         <div>

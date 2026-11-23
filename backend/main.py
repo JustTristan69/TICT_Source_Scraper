@@ -11,11 +11,14 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 from uuid import uuid4
 from fastapi import APIRouter, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from threading import Lock, Thread
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pymongo.errors import PyMongoError
 try:
     from .approval import (
         approve_proposal,
@@ -24,11 +27,14 @@ try:
         bulk_approve_pending_source_proposals,
         defer_proposal,
         reject_proposal,
+        _save_snapshot,
     )
+    from .cache import cache_get, cache_invalidate, cache_set
     from .comparator import compare_tict_record
     from .database import get_database, initialize_database, utc_now
-    from .extractor import TARGET_COLLECTIONS, ChangeProposalRecord, slugify, validate_tict_record
+    from .extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
     from .scraper import is_private_or_local_destination, scrape_source, test_selectors
+    from .security_scan import scan_source_metadata, virustotal_configuration_status
 except ImportError:  # pragma: no cover
     from approval import (
         approve_proposal,
@@ -37,11 +43,14 @@ except ImportError:  # pragma: no cover
         bulk_approve_pending_source_proposals,
         defer_proposal,
         reject_proposal,
+        _save_snapshot,
     )
+    from cache import cache_get, cache_invalidate, cache_set
     from comparator import compare_tict_record
     from database import get_database, initialize_database, utc_now
-    from extractor import TARGET_COLLECTIONS, ChangeProposalRecord, slugify, validate_tict_record
+    from extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
     from scraper import is_private_or_local_destination, scrape_source, test_selectors
+    from security_scan import scan_source_metadata, virustotal_configuration_status
 BASE_DIR = os.path.dirname(__file__)
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 API_V1_PREFIX = "/api/v1"
@@ -77,11 +86,18 @@ app = FastAPI(
 )
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 router = APIRouter()
+
+# ---------------------------------------------------------------------------
+# Simple in-memory response cache (TTL-based, invalidated on writes)
+# Implementation lives in backend/cache.py so it can be unit-tested in isolation.
+# ---------------------------------------------------------------------------
+
 NATURAL_KEYS = {
     "categories": "category_id",
     "branches": "branch_id",
     "courses": "course_id",
     "coursesSections": "section_id",
+    "sources": "source_id",
 }
 @app.get("/", tags=["Health"], summary="Serve web UI", include_in_schema=False)
 def index():
@@ -115,6 +131,31 @@ class BulkApprovalRequest(BaseModel):
     proposal_ids: Optional[List[str]] = Field(
         None, description="Optional list of proposal IDs (required for bulk NEW content approval)."
     )
+
+class SecurityScanResult(BaseModel):
+    status: str
+    verdict: str
+    score: int
+    reasons: List[str]
+    scope: str
+    scanned_at: datetime
+class KnowledgeUpdatePayload(BaseModel):
+    # Editable fields for an approved knowledge record.
+    model_config = ConfigDict(extra="forbid")
+    title: Optional[str] = None
+    name: Optional[str] = None
+    summary: Optional[str] = None
+    description: Optional[str] = None
+    body: Optional[str] = None
+    category_id: Optional[str] = None
+    branch_id: Optional[str] = None
+    course_id: Optional[str] = None
+    section_id: Optional[str] = None
+    source_id: Optional[str] = None
+    content_hash: Optional[str] = None
+    slug: Optional[str] = None
+    order: Optional[int] = None
+    created_at: Optional[datetime] = None
 @app.exception_handler(ConnectionError)
 def mongo_connection_error_handler(_request, exc: ConnectionError):
     from fastapi.responses import JSONResponse
@@ -157,21 +198,69 @@ def _find_knowledge_item(document_id: str):
     return None
 def _error_status(exc: ValueError) -> int:
     return 404 if str(exc).endswith("not found.") or str(exc).endswith("no longer exists.") else 409
+def _source_payload_for_approval(stored: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate and normalize a stored source proposal payload for approval.
+
+    Performs structural/default normalization without re-running network-dependent
+    URL reachability checks that may block approving an already-submitted request.
+    """
+    data = dict(stored or {})
+    data.setdefault("name", "Unnamed source")
+    data.setdefault("url", "")
+    data.setdefault("enabled", True)
+    # Basic required-field and type normalization.
+    if not isinstance(data.get("name"), str) or not data["name"].strip():
+        data["name"] = "Unnamed source"
+    url = data.get("url")
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("Source URL is required.")
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("A valid http or https URL is required.")
+    if parsed.hostname.lower().rstrip(".") in {"localhost"} or parsed.hostname.lower().endswith(".localhost"):
+        raise ValueError("Local and private network URLs are not allowed.")
+    # Preserve known fields; drop internal review/security fields.
+    data.pop("security_scan", None)
+    data.pop("last_scraped_at", None)
+    data.pop("_id", None)
+    return data
+
+
+def _source_security_scan(db, source: Dict[str, Any]) -> Dict[str, Any]:
+    # Only show provider-authenticated scans as trusted scan results.
+    source_proposal = db["source_proposals"].find_one({"approved_source_id": str(source["_id"])})
+    scan = (source_proposal or {}).get("security_scan") or source.get("security_scan") or {}
+    if scan.get("provider") == "VirusTotal" and scan.get("status") == "completed":
+        return scan
+    return {
+        "provider": "VirusTotal", "status": "unavailable", "verdict": "unavailable",
+        "score": None, "reasons": ["No stored VirusTotal scan is available for this source."],
+        "scope": "VirusTotal public URL reputation scan; the submitted URL is shared with VirusTotal.",
+    }
+
+
 def _approve_source_proposal_doc(db, proposal: Dict[str, Any]) -> Dict[str, Any]:
-    stored = dict(proposal.get("payload") or {})
-    stored.setdefault("name", "Unnamed source")
-    stored.setdefault("url", "")
-    stored.setdefault("enabled", True)
+    scan = proposal.get("security_scan") or (proposal.get("payload") or {}).get("security_scan") or {}
+    if scan.get("provider") != "VirusTotal" or scan.get("status") != "completed" or scan.get("verdict") != "accept":
+        detail = "This source is flagged by VirusTotal and cannot be approved." if scan.get("provider") == "VirusTotal" and scan.get("verdict") == "flag" else "A completed VirusTotal ACCEPT scan is required before this source can be approved. Configure VIRUSTOTAL_API_KEY and submit the source again."
+        raise HTTPException(status_code=409, detail=detail)
     try:
-        payload = SourcePayload.model_validate(stored).model_dump()
-    except Exception as exc:
+        payload = _source_payload_for_approval(dict(proposal.get("payload") or {}))
+        payload.pop("security_scan", None)
+    except ValueError as exc:
         raise HTTPException(
             status_code=422,
             detail=f"This source request is invalid and cannot be approved ({exc}). Reject it and add the source again.",
         ) from exc
-    if db["sources"].find_one({"url": payload["url"]}):
-        raise HTTPException(status_code=409, detail="A source with this URL is already approved.")
-    source = {"_id": str(uuid4()), **payload, "last_scraped_at": None}
+    existing = db["sources"].find_one({"url": payload["url"]})
+    if existing:
+        # If already approved, mark proposal accordingly instead of hard-failing.
+        db["source_proposals"].update_one(
+            {"_id": proposal["_id"]},
+            {"$set": {"status": "approved", "reviewed_at": utc_now(), "approved_source_id": str(existing["_id"]), "note": "Source URL already approved"}},
+        )
+        return existing
+    source = {"_id": str(uuid4()), **payload, "last_scraped_at": None, "security_scan": scan}
     db["sources"].insert_one(source)
     db["source_proposals"].update_one(
         {"_id": proposal["_id"]},
@@ -184,18 +273,48 @@ def _approve_source_proposal_doc(db, proposal: Dict[str, Any]) -> Dict[str, Any]
 @router.get("/sources", tags=["Sources"], summary="List approved sources")
 def list_sources():
     """Return all approved/configured scraping sources."""
-    return [_serialize(item) for item in get_database()["sources"].find()]
+    cached = cache_get("/sources", {})
+    if cached is not None:
+        return cached
+    result = [_serialize(item) for item in get_database()["sources"].find()]
+    cache_set("/sources", {}, result)
+    return result
 @router.post("/sources", tags=["Sources"], status_code=202, summary="Submit a source request")
 def create_source(payload: SourcePayload):
     """Submit a new source for review. Creates a pending source proposal; approved sources appear only after approval."""
+    cache_invalidate()
     db = get_database()
     data = payload.model_dump()
-    if db["sources"].find_one({"url": payload.url}):
+    security_scan = {
+        "provider": "VirusTotal", "status": "scanning", "verdict": "scanning",
+        "score": None, "reasons": ["VirusTotal is checking this source URL. This may take a little while."],
+        "scope": "VirusTotal public URL reputation scan; the submitted URL is shared with VirusTotal.",
+    }
+    stale = db["sources"].find_one({"url": payload.url})
+    if stale:
         raise HTTPException(status_code=409, detail="A source with this URL is already approved.")
-    if db["source_proposals"].find_one({"payload.url": payload.url, "status": "pending"}):
-        raise HTTPException(status_code=409, detail="A source proposal for this URL is already awaiting review.")
-    proposal = {"_id": str(uuid4()), "payload": data, "status": "pending", "detected_at": utc_now()}
+    stale_prop = db["source_proposals"].find_one({"payload.url": payload.url, "status": "pending"})
+    if stale_prop:
+        db["source_proposals"].update_one(
+            {"_id": stale_prop["_id"]},
+            {"$set": {"status": "rejected", "reviewed_at": utc_now()}},
+        )
+    for old_proposal in db["source_proposals"].find({"payload.url": payload.url}):
+        if old_proposal.get("status") == "pending":
+            db["source_proposals"].update_one(
+                {"_id": old_proposal["_id"]},
+                {"$set": {"status": "rejected", "reviewed_at": utc_now()}},
+            )
+    data["security_scan"] = security_scan
+    proposal = {
+        "_id": str(uuid4()),
+        "payload": {**data, "security_scan": security_scan},
+        "security_scan": security_scan,
+        "status": "pending",
+        "detected_at": utc_now(),
+    }
     db["source_proposals"].insert_one(proposal)
+    _start_source_proposal_scan(proposal["_id"], data)
     return _serialize(proposal)
 @router.put("/sources/{source_id}", tags=["Sources"], summary="Update a source")
 def update_source(source_id: str, payload: SourcePayload):
@@ -251,43 +370,240 @@ def get_latest_source_scrape(source_id: str):
         proposal = _find_by_id(db["change_proposals"], str(proposal_id)) if proposal_id and not scraped_payload else None
         scraped_payload = scraped_payload or (proposal or {}).get("payload")
         if scraped_payload:
+            clean_payload = {k: v for k, v in (scraped_payload or {}).items() if k != "_raw_html"}
+            clean_run = dict(run)
+            if isinstance(clean_run.get("scraped_payload"), dict):
+                clean_run["scraped_payload"] = {k: v for k, v in clean_run["scraped_payload"].items() if k != "_raw_html"}
             return {
                 "source_name": source["name"],
                 "source_url": source["url"],
-                "run": _serialize(run),
-                "scraped": _serialize(scraped_payload),
+                "run": _serialize(clean_run),
+                "scraped": _serialize(clean_payload),
             }
     raise HTTPException(status_code=404, detail="No extracted content has been saved for this source yet.")
 @router.delete("/sources/{source_id}", tags=["Sources"], summary="Delete a source")
 def delete_source(source_id: str):
-    """Delete an approved source."""
-    collection = get_database()["sources"]
-    source = _find_by_id(collection, source_id)
+    """Delete an approved source and all related data (runs, proposals, and knowledge records)."""
+    cache_invalidate()
+    db = get_database()
+    source = _find_by_id(db["sources"], source_id)
     if not source:
         raise HTTPException(status_code=404, detail="Source not found.")
-    collection.delete_one({"_id": source["_id"]})
-    return {"deleted": True, "id": source_id}
+
+    source_ids = {str(source["_id"]), str(source_id)}
+    source_url = source.get("url")
+
+    # 1) Related scraping runs for this source.
+    runs = list(db["scraping_runs"].find({"source_id": {"$in": list(source_ids)}}))
+    run_ids = [str(r["_id"]) for r in runs]
+    proposal_ids = [str(r.get("proposal_id")) for r in runs if r.get("proposal_id")]
+
+    # 2) Related content change proposals produced by those runs.
+    related_proposals = []
+    if proposal_ids:
+        # Fetch by id (handles string/ObjectId forms best-effort).
+        for pid in set(proposal_ids):
+            p = _find_by_id(db["change_proposals"], pid)
+            if p:
+                related_proposals.append(p)
+
+    # 3) Delete approved/related knowledge records and their versions.
+    deleted_knowledge = 0
+    # Directly delete knowledge records tagged with this source_id.
+    for collection_name in TARGET_COLLECTIONS:
+        for doc in list(db[collection_name].find({"source_id": {"$in": list(source_ids)}})):
+            res = db[collection_name].delete_one({"_id": doc["_id"]})
+            deleted_knowledge += getattr(res, "deleted_count", 0)
+            version_ids = list({str(doc.get("_id")), str(source_id)})
+            if hasattr(db["versions"], "delete_many"):
+                db["versions"].delete_many({"document_id": {"$in": version_ids}})
+            else:
+                for vid in version_ids:
+                    db["versions"].delete_one({"document_id": vid})
+    for proposal in related_proposals:
+        target_collection = proposal.get("target_collection")
+        if target_collection not in TARGET_COLLECTIONS:
+            continue
+        collection = db[target_collection]
+        natural_key = NATURAL_KEYS.get(target_collection)
+        payload = dict(proposal.get("payload") or {})
+        targets = []
+        if proposal.get("target_id"):
+            doc = _find_by_id(collection, str(proposal.get("target_id")))
+            if doc:
+                targets.append(doc)
+        if natural_key and payload.get(natural_key) is not None:
+            doc = collection.find_one({natural_key: payload[natural_key]})
+            if doc and not any(str(t.get("_id")) == str(doc.get("_id")) for t in targets):
+                targets.append(doc)
+        for doc in targets:
+            # Skip if already deleted via source_id above.
+            if not _find_by_id(collection, str(doc.get("_id"))):
+                continue
+            res = collection.delete_one({"_id": doc["_id"]})
+            deleted_knowledge += getattr(res, "deleted_count", 0)
+            version_ids = list({str(doc.get("_id")), str(source_id)})
+            if hasattr(db["versions"], "delete_many"):
+                db["versions"].delete_many({"document_id": {"$in": version_ids}})
+            else:
+                for vid in version_ids:
+                    db["versions"].delete_one({"document_id": vid})
+
+    # 4) Delete change proposals linked to runs.
+    deleted_proposals = 0
+    for proposal in related_proposals:
+        res = db["change_proposals"].delete_one({"_id": proposal["_id"]})
+        deleted_proposals += getattr(res, "deleted_count", 0)
+
+    # 5) Delete scraping runs.
+    deleted_runs = 0
+    for run in runs:
+        res = db["scraping_runs"].delete_one({"_id": run["_id"]})
+        deleted_runs += getattr(res, "deleted_count", 0)
+
+    # 6) Delete source proposals/requests for this source (by approved id or URL).
+    deleted_source_proposals = 0
+    source_proposal_docs = []
+    for sp in db["source_proposals"].find():
+        if str(sp.get("approved_source_id")) in source_ids:
+            source_proposal_docs.append(sp)
+            continue
+        sp_url = (sp.get("payload") or {}).get("url")
+        if source_url and sp_url == source_url:
+            source_proposal_docs.append(sp)
+    seen_sp = set()
+    for sp in source_proposal_docs:
+        sid = str(sp.get("_id"))
+        if sid in seen_sp:
+            continue
+        seen_sp.add(sid)
+        res = db["source_proposals"].delete_one({"_id": sp["_id"]})
+        deleted_source_proposals += getattr(res, "deleted_count", 0)
+
+    # 7) Delete the source itself.
+    db["sources"].delete_one({"_id": source["_id"]})
+
+    return {
+        "deleted": True,
+        "id": source_id,
+        "removed": {
+            "knowledge_records": deleted_knowledge,
+            "change_proposals": deleted_proposals,
+            "scraping_runs": deleted_runs,
+            "source_proposals": deleted_source_proposals,
+        },
+    }
 # ---------------------------------------------------------------------------
 # Routes: Source proposals
 # ---------------------------------------------------------------------------
+_ACTIVE_SOURCE_SCANS = set()
+_ACTIVE_SOURCE_SCANS_LOCK = Lock()
+
+
+def _scan_source_proposal_in_background(proposal_id: str, payload: Dict[str, Any]) -> None:
+    # Refresh the scan without blocking the review page.
+    try:
+        scan = scan_source_metadata(payload)
+    except Exception as exc:
+        scan = {
+            "provider": "VirusTotal", "status": "unavailable", "verdict": "unavailable",
+            "score": None, "reasons": [f"VirusTotal scan failed ({type(exc).__name__}); approval is blocked until a scan completes."],
+            "scope": "VirusTotal public URL reputation scan; the submitted URL is shared with VirusTotal.",
+        }
+    if scan.get("provider") != "VirusTotal" or scan.get("status") != "completed":
+        scan = {
+            "provider": "VirusTotal", "status": "unavailable", "verdict": "unavailable",
+            "score": None, "reasons": ["VirusTotal returned an incomplete result; approval is blocked until a completed scan is available."],
+            "scope": "VirusTotal public URL reputation scan; the submitted URL is shared with VirusTotal.",
+        }
+    update = {"security_scan": scan}
+    unset = {}
+    if scan.get("verdict") == "unavailable":
+        update["review_note"] = "A VirusTotal scan could not be completed. Approval is blocked until a completed scan is available."
+    else:
+        unset["review_note"] = ""
+    try:
+        get_database()["source_proposals"].update_one(
+            {"_id": proposal_id, "status": "pending"}, {"$set": update, **({"$unset": unset} if unset else {})}
+        )
+    finally:
+        with _ACTIVE_SOURCE_SCANS_LOCK:
+            _ACTIVE_SOURCE_SCANS.discard(proposal_id)
+
+
+def _start_source_proposal_scan(proposal_id: str, payload: Dict[str, Any]) -> None:
+    with _ACTIVE_SOURCE_SCANS_LOCK:
+        if proposal_id in _ACTIVE_SOURCE_SCANS:
+            return
+        _ACTIVE_SOURCE_SCANS.add(proposal_id)
+    Thread(
+        target=_scan_source_proposal_in_background,
+        args=(proposal_id, payload),
+        daemon=True,
+    ).start()
+
 @router.get("/source-proposals", tags=["Source Proposals"], summary="List source proposals")
 def list_source_proposals(status: Optional[str] = Query(None, description="Filter by status (pending/approved/rejected).")):
     """List submitted source requests/proposals."""
     query = {"status": status} if status else {}
+    cached = cache_get("/source-proposals", {"status": status})
+    if cached is not None:
+        return cached
     proposals = get_database()["source_proposals"].find(query, sort=[("detected_at", -1)])
-    return [_serialize(item) for item in proposals]
+    result = []
+    for item in proposals:
+        existing_scan = item.get("security_scan") or {}
+        with _ACTIVE_SOURCE_SCANS_LOCK:
+            scan_in_progress = str(item["_id"]) in _ACTIVE_SOURCE_SCANS
+        # Only (re)start a scan when the stored result is genuinely missing
+        # or still in progress. A completed scan (accept OR flag) and an
+        # unavailable result (no API key, network error, etc.) are both
+        # terminal states — re-scanning them forever is what caused the
+        # "constantly loading" loop on the review page.
+        scan_status = existing_scan.get("status")
+        should_start_scan = (
+            item.get("status") == "pending"
+            and existing_scan.get("provider") == "VirusTotal"
+            and scan_status not in {"completed", "unavailable"}
+            and not scan_in_progress
+        )
+        if should_start_scan:
+            scanning = {
+                "provider": "VirusTotal", "status": "scanning", "verdict": "scanning",
+                "score": None, "reasons": ["VirusTotal is checking this source URL. This may take a little while."],
+                "scope": "VirusTotal public URL reputation scan; the submitted URL is shared with VirusTotal.",
+            }
+            item["security_scan"] = scanning
+            get_database()["source_proposals"].update_one(
+                {"_id": item["_id"], "status": "pending"}, {"$set": {"security_scan": scanning}, "$unset": {"review_note": ""}}
+            )
+            item.pop("review_note", None)
+            _start_source_proposal_scan(str(item["_id"]), item.get("payload") or {})
+        result.append(_serialize(item))
+    cache_set("/source-proposals", {"status": status}, result)
+    return result
 @router.post("/source-proposals/bulk-approve", tags=["Source Proposals"], summary="Approve all pending source requests")
 def approve_all_source_proposals(payload: BulkApprovalRequest):
     """Approve all currently pending source requests."""
     if not payload.confirmed:
         raise HTTPException(status_code=400, detail="Explicit confirmation is required for bulk approval.")
+    cache_invalidate()
     db = get_database()
     pending = list(db["source_proposals"].find({"status": "pending"}))
     approved = []
     failed = []
     for proposal in pending:
         try:
-            source = _approve_source_proposal_doc(db, proposal)
+            scan = proposal.get("security_scan") or {}
+            if scan.get("provider") != "VirusTotal" or scan.get("status") != "completed":
+                scan = scan_source_metadata(proposal.get("payload") or {})
+            update = {"security_scan": scan}
+            if scan.get("verdict") == "unavailable":
+                update["review_note"] = "A VirusTotal scan could not be completed. Approval is blocked until a scan completes."
+            db["source_proposals"].update_one(
+                {"_id": proposal["_id"]}, {"$set": update}
+            )
+            source = _approve_source_proposal_doc(db, {**proposal, "security_scan": scan})
             approved.append(_serialize(source))
         except HTTPException as exc:
             failed.append({"id": str(proposal["_id"]), "error": str(exc.detail)})
@@ -297,13 +613,33 @@ def approve_all_source_proposals(payload: BulkApprovalRequest):
 @router.post("/source-proposals/{proposal_id}/approve", tags=["Source Proposals"], summary="Approve a source request")
 def approve_source_proposal(proposal_id: str):
     """Approve a pending source request and create an approved source."""
+    cache_invalidate()
     db = get_database()
     proposal = _find_by_id(db["source_proposals"], proposal_id)
     if not proposal:
         raise HTTPException(status_code=404, detail="Source proposal not found.")
     if proposal.get("status") != "pending":
         raise HTTPException(status_code=409, detail="Only pending source proposals can be approved.")
-    source = _approve_source_proposal_doc(db, proposal)
+    security_scan = proposal.get("security_scan") or {}
+    if security_scan.get("provider") != "VirusTotal" or security_scan.get("status") != "completed":
+        security_scan = scan_source_metadata(proposal.get("payload") or {})
+    update = {"security_scan": security_scan}
+    if security_scan.get("status") != "completed":
+        security_scan = {
+            "provider": "VirusTotal", "status": "unavailable", "verdict": "unavailable",
+            "score": None, "reasons": ["VirusTotal returned an incomplete result; approval is blocked until a scan completes."],
+            "scope": "VirusTotal public URL reputation scan; the submitted URL is shared with VirusTotal.",
+        }
+        update["security_scan"] = security_scan
+    if security_scan.get("verdict") == "unavailable":
+        update["review_note"] = "A VirusTotal scan could not be completed. Approval is blocked until a scan completes."
+    else:
+        update["review_note"] = ""
+    db["source_proposals"].update_one({"_id": proposal["_id"]}, {"$set": update})
+    if security_scan.get("verdict") != "accept":
+        detail = "This source is flagged by VirusTotal and cannot be approved." if security_scan.get("verdict") == "flag" else "A completed VirusTotal scan is required before this source can be approved. Configure VIRUSTOTAL_API_KEY and resubmit the source."
+        raise HTTPException(status_code=409, detail=detail)
+    source = _approve_source_proposal_doc(db, {**proposal, "security_scan": security_scan})
     return {"approved": True, "source": _serialize(source)}
 @router.post("/source-proposals/{proposal_id}/reject", tags=["Source Proposals"], summary="Reject a source request")
 def reject_source_proposal(proposal_id: str):
@@ -323,6 +659,7 @@ def reject_source_proposal(proposal_id: str):
 @router.post("/sources/{source_id}/scrape", tags=["Sources", "Scraping Runs", "Change Proposals"], summary="Scrape a source and create proposals")
 def scrape_source_endpoint(source_id: str):
     """Run scraping for an approved source, store the run/payload, and generate pending content proposals."""
+    cache_invalidate()
     db = get_database()
     source = _find_by_id(db["sources"], source_id)
     if not source:
@@ -334,7 +671,7 @@ def scrape_source_endpoint(source_id: str):
         if last_scraped_at.tzinfo is None:
             last_scraped_at = last_scraped_at.replace(tzinfo=timezone.utc)
         elapsed = (utc_now() - last_scraped_at).total_seconds()
-        if elapsed < 30:
+        if elapsed < 5:
             raise HTTPException(status_code=429, detail="Please wait before scraping this source again.")
     run = {
         "_id": str(uuid4()),
@@ -352,10 +689,11 @@ def scrape_source_endpoint(source_id: str):
         payload = scrape_source(source)
         run["scraped_payload"] = payload
         db["scraping_runs"].update_one({"_id": run["_id"]}, {"$set": {"scraped_payload": payload}})
-        natural_key = next(key for key in ("section_id", "course_id", "branch_id", "category_id") if key in payload)
+        natural_key = next(key for key in ("source_id", "section_id", "course_id", "branch_id", "category_id") if key in payload)
         target_collection = next(name for name, candidate_key in NATURAL_KEYS.items() if candidate_key == natural_key)
         run["target_collection"] = target_collection
         comparison = compare_tict_record(target_collection, payload, db[target_collection].find())
+        source_scan = _source_security_scan(db, source)
         proposal_record = ChangeProposalRecord(
             target_collection=target_collection,
             target_id=comparison["target_id"],
@@ -363,13 +701,23 @@ def scrape_source_endpoint(source_id: str):
             payload=payload,
             detected_at=utc_now(),
         ).model_dump()
+        proposal_record["source_id"] = str(source["_id"])
+        proposal_record["source_name"] = source.get("name")
+        proposal_record["source_url"] = source.get("url")
+        proposal_record["security_scan"] = source_scan
         proposal = {"_id": str(uuid4()), **proposal_record}
-        pending_duplicate = db["change_proposals"].find_one({
+        # Reuse only an identical pending proposal (same source outcome/content) to avoid
+        # cross-source confusion when different pages share the same derived identifier.
+        pending_duplicate = None
+        for candidate in db["change_proposals"].find({
             "target_collection": target_collection,
             "change_type": proposal["change_type"],
             "status": "pending",
             "payload." + natural_key: payload[natural_key],
-        })
+        }):
+            if candidate.get("target_id") == proposal.get("target_id") and candidate.get("payload") == payload:
+                pending_duplicate = candidate
+                break
         if not pending_duplicate:
             db["change_proposals"].insert_one(proposal)
         proposal_for_run = pending_duplicate or proposal
@@ -384,10 +732,15 @@ def scrape_source_endpoint(source_id: str):
         )
         db["scraping_runs"].update_one({"_id": run["_id"]}, {"$set": run})
         db["sources"].update_one({"_id": source["_id"]}, {"$set": {"last_scraped_at": run["completed_at"]}})
+        # Strip _raw_html from the response to keep it small; it remains in the DB run record.
+        response_payload = {k: v for k, v in payload.items() if k != "_raw_html"}
+        response_run = dict(run)
+        if isinstance(response_run.get("scraped_payload"), dict):
+            response_run["scraped_payload"] = {k: v for k, v in response_run["scraped_payload"].items() if k != "_raw_html"}
         return {
-            "scraped": _serialize(payload),
+            "scraped": _serialize(response_payload),
             "proposal": _serialize(proposal_for_run),
-            "run": _serialize(run),
+            "run": _serialize(response_run),
         }
     except ValueError as exc:
         run.update(completed_at=utc_now(), status="failed", errors=[str(exc)])
@@ -400,8 +753,13 @@ def scrape_source_endpoint(source_id: str):
 @router.get("/scraping-runs", tags=["Scraping Runs"], summary="List scraping runs")
 def list_scraping_runs():
     """List scraping run history (newest first)."""
+    cached = cache_get("/scraping-runs", {})
+    if cached is not None:
+        return cached
     runs = get_database()["scraping_runs"].find(sort=[("started_at", -1)])
-    return [_serialize(run) for run in runs]
+    result = [_serialize(run) for run in runs]
+    cache_set("/scraping-runs", {}, result)
+    return result
 @router.get("/scraping-runs/{run_id}", tags=["Scraping Runs"], summary="Get a scraping run")
 def get_scraping_run(run_id: str):
     """Get scraping run details including stored payload when available."""
@@ -427,27 +785,53 @@ def list_proposals(
     change_type: Optional[str] = Query(None, description="Filter by change type (new/updated/duplicate/conflict)."),
 ):
     """List scraped content change proposals."""
+    params = {"status": status, "change_type": change_type}
+    cached = cache_get("/proposals", params)
+    if cached is not None:
+        return cached
     query: Dict[str, Any] = {}
     if status:
         query["status"] = status
     if change_type:
         query["change_type"] = change_type
-    return [_serialize(item) for item in get_database()["change_proposals"].find(query)]
+    result = [_serialize(item) for item in get_database()["change_proposals"].find(query)]
+    cache_set("/proposals", params, result)
+    return result
 @router.get("/proposals/{proposal_id}", tags=["Change Proposals"], summary="Get a content change proposal")
 def get_proposal(proposal_id: str):
     """Get proposal details including existing record comparison and source metadata."""
-    proposal = _find_by_id(get_database()["change_proposals"], proposal_id)
+    db = get_database()
+    proposal = _find_by_id(db["change_proposals"], proposal_id)
     if not proposal:
         raise HTTPException(status_code=404, detail="Proposal not found.")
     result = _serialize(proposal)
-    result["existing_record"] = _find_knowledge_item(proposal.get("target_id")) if proposal.get("target_id") else None
-    run = get_database()["scraping_runs"].find_one({"proposal_id": str(proposal["_id"])})
-    if run:
-        source = _find_by_id(get_database()["sources"], str(run.get("source_id", "")))
+    # Resolve the comparison record from the proposal's target collection to avoid
+    # cross-collection mismatches when different collections share an id form.
+    existing_record = None
+    target_id = proposal.get("target_id")
+    target_collection = proposal.get("target_collection")
+    if target_id and target_collection in TARGET_COLLECTIONS:
+        existing = _find_by_id(db[target_collection], str(target_id))
+        if existing:
+            existing_record = _record_with_id(existing, target_collection)
+    elif target_id:
+        existing_record = _find_knowledge_item(str(target_id))
+    result["existing_record"] = existing_record
+    run = db["scraping_runs"].find_one({"proposal_id": str(proposal["_id"])})
+    source_id = proposal.get("source_id") or (run or {}).get("source_id")
+    if source_id:
+        source = _find_by_id(db["sources"], str(source_id))
         if source:
             result["source_url"] = source.get("url")
             result["source_name"] = source.get("name")
-    result["reason"] = {
+            result["source_id"] = str(source["_id"])
+            proposal_scan = proposal.get("security_scan") or {}
+            result["security_scan"] = proposal_scan if proposal_scan.get("provider") == "VirusTotal" and proposal_scan.get("status") == "completed" else _source_security_scan(db, source)
+        else:
+            result["security_scan"] = proposal.get("security_scan")
+    else:
+        result["security_scan"] = proposal.get("security_scan")
+    result["reason"] = proposal.get("reason") or {
         "new": "No existing record has the same TICT identifier.",
         "updated": "An existing TICT identifier has different schema fields.",
         "duplicate": "An existing record has the same identifier and unchanged fields.",
@@ -465,6 +849,8 @@ def bulk_approve_endpoint(payload: BulkApprovalRequest):
     except ValueError as exc:
         status = 400 if "confirmation" in str(exc).lower() or "required" in str(exc).lower() else 409
         raise HTTPException(status_code=status, detail=str(exc)) from exc
+    finally:
+        cache_invalidate()
 @router.post("/proposals/bulk-approve-pending", tags=["Change Proposals"], summary="Approve all approvable pending content changes")
 def bulk_approve_pending_endpoint(payload: BulkApprovalRequest):
     """Approve all pending content proposals that can be applied automatically (new/updated)."""
@@ -477,6 +863,8 @@ def bulk_approve_pending_endpoint(payload: BulkApprovalRequest):
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        cache_invalidate()
 @router.post("/proposals/{proposal_id}/approve", tags=["Change Proposals"], summary="Approve a content proposal")
 def approve_proposal_endpoint(proposal_id: str):
     """Approve and apply a pending content proposal to the knowledge base."""
@@ -484,6 +872,8 @@ def approve_proposal_endpoint(proposal_id: str):
         return {"approved": True, "record": _serialize(approve_proposal(proposal_id))}
     except ValueError as exc:
         raise HTTPException(status_code=_error_status(exc), detail=str(exc)) from exc
+    finally:
+        cache_invalidate()
 @router.post("/proposals/{proposal_id}/reject", tags=["Change Proposals"], summary="Reject a content proposal")
 def reject_proposal_endpoint(proposal_id: str):
     """Reject a pending content proposal."""
@@ -491,6 +881,8 @@ def reject_proposal_endpoint(proposal_id: str):
         return {"rejected": True, "proposal": _serialize(reject_proposal(proposal_id))}
     except ValueError as exc:
         raise HTTPException(status_code=_error_status(exc), detail=str(exc)) from exc
+    finally:
+        cache_invalidate()
 @router.post("/proposals/{proposal_id}/defer", tags=["Change Proposals"], summary="Defer a content proposal")
 def defer_proposal_endpoint(proposal_id: str):
     """Mark a pending content proposal as deferred."""
@@ -498,77 +890,210 @@ def defer_proposal_endpoint(proposal_id: str):
         return {"deferred": True, "proposal": _serialize(defer_proposal(proposal_id))}
     except ValueError as exc:
         raise HTTPException(status_code=_error_status(exc), detail=str(exc)) from exc
+    finally:
+        cache_invalidate()
 # ---------------------------------------------------------------------------
 # Routes: Knowledge and dashboard
 # ---------------------------------------------------------------------------
 @router.get("/categories", tags=["Knowledge"], summary="List categories")
 def list_categories():
     """List approved category records."""
-    return [_serialize(item) for item in get_database()["categories"].find()]
+    cached = cache_get("/categories", {})
+    if cached is not None:
+        return cached
+    result = [_serialize(item) for item in get_database()["categories"].find()]
+    cache_set("/categories", {}, result)
+    return result
 @router.get("/branches", tags=["Knowledge"], summary="List branches")
 def list_branches():
     """List approved branch records."""
-    return [_serialize(item) for item in get_database()["branches"].find()]
+    cached = cache_get("/branches", {})
+    if cached is not None:
+        return cached
+    result = [_serialize(item) for item in get_database()["branches"].find()]
+    cache_set("/branches", {}, result)
+    return result
 @router.get("/knowledge", tags=["Knowledge"], summary="Search knowledge records")
 def list_knowledge(
     search: Optional[str] = Query(None, description="Case-insensitive text search across records."),
     category_id: Optional[str] = Query(None, description="Filter by category_id."),
     branch_id: Optional[str] = Query(None, description="Filter by branch_id."),
     target_collection: Optional[str] = Query(None, description="Restrict results to one TICT collection."),
+    include_lookup_records: bool = Query(False, description="Include category and branch lookup records in the result list."),
     page: int = Query(1, ge=1, description="1-based page number."),
     limit: Optional[int] = Query(None, ge=1, le=10000, description="Page size. Omit to return all matching records."),
 ):
     """Search and paginate approved knowledge records across TICT collections."""
     if target_collection and target_collection not in TARGET_COLLECTIONS:
         raise HTTPException(status_code=400, detail="Unsupported target_collection.")
+    params = {
+        "search": search,
+        "category_id": category_id,
+        "branch_id": branch_id,
+        "target_collection": target_collection,
+        "include_lookup_records": include_lookup_records,
+        "page": page,
+        "limit": limit,
+    }
+    cached = cache_get("/knowledge", params)
+    if cached is not None:
+        return cached
     collections = [target_collection] if target_collection else list(TARGET_COLLECTIONS)
     records = []
     for collection_name in collections:
         for document in get_database()[collection_name].find():
+            if collection_name in {"categories", "branches"} and not include_lookup_records:
+                continue
             if category_id and document.get("category_id") != category_id:
                 continue
             if branch_id and document.get("branch_id") != branch_id:
                 continue
-            if search and search.casefold() not in str(document).casefold():
-                continue
+            if search:
+                searchable = " ".join(
+                    str(value) for value in document.values()
+                    if isinstance(value, (str, int, float, bool))
+                )
+                if search.casefold() not in searchable.casefold():
+                    continue
             records.append(_record_with_id(document, collection_name))
+    records.sort(key=lambda record: (record.get("target_collection", ""), str(record.get("title") or record.get("name") or record.get("branch_id") or record.get("category_id") or "").casefold()))
     if limit is None:
+        cache_set("/knowledge", params, records)
         return records
     start = (page - 1) * limit
-    return records[start : start + limit]
+    result = records[start : start + limit]
+    cache_set("/knowledge", params, result)
+    return result
 @router.get("/knowledge/{knowledge_id}", tags=["Knowledge"], summary="Get a knowledge record")
 def get_knowledge_item(knowledge_id: str):
     """Get a single approved knowledge record by ID."""
+    cached = cache_get(f"/knowledge/{knowledge_id}", {})
+    if cached is not None:
+        return cached
     record = _find_knowledge_item(knowledge_id)
     if not record:
         raise HTTPException(status_code=404, detail="Knowledge item not found.")
+    cache_set(f"/knowledge/{knowledge_id}", {}, record)
     return record
+@router.put("/knowledge/{knowledge_id}", tags=["Knowledge"], summary="Update an approved knowledge record")
+def update_knowledge_item(knowledge_id: str, payload: KnowledgeUpdatePayload):
+    # Validate and apply an approved record update.
+    cache_invalidate()
+    db = get_database()
+    for collection_name in TARGET_COLLECTIONS:
+        record = _find_by_id(db[collection_name], knowledge_id)
+        if not record:
+            continue
+        fields = payload.model_dump(exclude_unset=True)
+        if not fields:
+            raise HTTPException(status_code=400, detail="Provide at least one field to update.")
+        allowed_fields = set(RECORD_MODELS[collection_name].model_fields.keys())
+        fields = {key: value for key, value in fields.items() if key in allowed_fields}
+        if not fields:
+            raise HTTPException(status_code=400, detail="No editable fields were provided for this record type.")
+        updated = {key: value for key, value in record.items() if key in allowed_fields}
+        updated.update(fields)
+        if collection_name == "sources":
+            # Source records share a collection with scraper configuration and
+            # may not yet have the knowledge-schema identity fields populated.
+            updated.setdefault("source_id", str(record["_id"]))
+            updated.setdefault("title", record.get("name", "Unnamed source"))
+            updated.setdefault("category_id", "")
+            updated.setdefault("branch_id", "general")
+            updated.setdefault("summary", "")
+            updated.setdefault("content_hash", "")
+        try:
+            validated = validate_tict_record(collection_name, updated)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        # Validation recomputes course hashes from the approved schema content.
+        if collection_name == "courses":
+            validated["content_hash"] = content_hash_for_record({k: v for k, v in validated.items() if k != "content_hash"})
+        if collection_name == "sources":
+            # Keep source configuration as-is while updating the editable
+            # knowledge fields that are stored alongside it.
+            validated = {**fields, **validated}
+        db[collection_name].update_one({"_id": record["_id"]}, {"$set": validated})
+        cache_invalidate()
+        version_count = db["versions"].count_documents(
+            {"collection_name": collection_name, "document_id": str(record["_id"])}
+        )
+        if version_count == 0:
+            _save_snapshot(collection_name, record, 1)
+            version_number = 2
+        else:
+            version_number = version_count + 1
+        _save_snapshot(collection_name, {**record, **validated, "_id": record["_id"]}, version_number)
+        return _record_with_id({**record, **validated, "_id": record["_id"]}, collection_name)
+    raise HTTPException(status_code=404, detail="Knowledge item not found.")
+
 @router.get("/knowledge/{knowledge_id}/versions", tags=["Knowledge"], summary="Get record version history")
 def get_knowledge_versions(knowledge_id: str):
     """Return stored version snapshots for a knowledge record."""
+    cached = cache_get(f"/knowledge/{knowledge_id}/versions", {})
+    if cached is not None:
+        return cached
     versions = get_database()["versions"].find({"document_id": knowledge_id}, sort=[("version_number", 1)])
-    return [_serialize(version) for version in versions]
+    result = [_serialize(version) for version in versions]
+    cache_set(f"/knowledge/{knowledge_id}/versions", {}, result)
+    return result
 
 @router.delete("/knowledge/{knowledge_id}", tags=["Knowledge"], summary="Delete a knowledge record")
 def delete_knowledge_item(knowledge_id: str):
     """Delete an approved knowledge record and its stored version snapshots."""
+    cache_invalidate()
     db = get_database()
     for collection_name in TARGET_COLLECTIONS:
         document = _find_by_id(db[collection_name], knowledge_id)
         if document:
-            db[collection_name].delete_one({"_id": document["_id"]})
-            db["versions"].delete_many({"document_id": str(document["_id"])})
-            return {"deleted": True, "id": knowledge_id, "target_collection": collection_name}
+            # Delete by the exact stored _id; fall back to common alternate forms.
+            deleted = db[collection_name].delete_one({"_id": document["_id"]}).deleted_count
+            if not deleted:
+                deleted = db[collection_name].delete_one({"_id": str(document["_id"])}).deleted_count
+            if not deleted:
+                try:
+                    from bson import ObjectId
+                    if isinstance(document["_id"], str) and ObjectId.is_valid(document["_id"]):
+                        deleted = db[collection_name].delete_one({"_id": ObjectId(document["_id"])}).deleted_count
+                except ImportError:
+                    pass
+            if not deleted:
+                raise HTTPException(status_code=500, detail="Failed to delete the knowledge record from the database.")
+            # Remove associated version snapshots (stored with string document_id).
+            version_ids = {str(document["_id"]), str(knowledge_id)}
+            if hasattr(db["versions"], "delete_many"):
+                db["versions"].delete_many({"document_id": {"$in": list(version_ids)}})
+            else:
+                for vid in version_ids:
+                    db["versions"].delete_one({"document_id": vid})
+            # Cascade: if this knowledge record came from a scraped source, delete that source too.
+            source_id = document.get("source_id")
+            if source_id:
+                source = _find_by_id(db["sources"], str(source_id))
+                if source:
+                    # Reuse the source deletion logic by calling it directly.
+                    delete_source(str(source["_id"]))
+            cache_invalidate()
+            return {"deleted": True, "id": knowledge_id, "target_collection": collection_name, "source_deleted": bool(source_id)}
     raise HTTPException(status_code=404, detail="Knowledge item not found.")
 @router.get("/dashboard/stats", tags=["Dashboard"], summary="Get dashboard statistics")
 def dashboard_stats():
     """Return aggregate counts for dashboard and review center summaries."""
+    cached = cache_get("/dashboard/stats", {})
+    if cached is not None:
+        return cached
     db = get_database()
+    # `sources` holds both scraper configuration and approved source-knowledge
+    # records, so it belongs in the knowledge total alongside the TICT
+    # collections.
     stats: Dict[str, Any] = {
         "collections": {name: db[name].count_documents({}) for name in ("categories", "branches", "courses", "coursesSections")},
+        "sources": db["sources"].count_documents({}),
         "total_sources": db["sources"].count_documents({}),
         "active_sources": db["sources"].count_documents({"enabled": True}),
+
         "pending_source_proposals": db["source_proposals"].count_documents({"status": "pending"}),
+        "virustotal": virustotal_configuration_status(),
         "total_scraping_runs": db["scraping_runs"].count_documents({}),
         "pending_proposals": db["change_proposals"].count_documents({"status": "pending"}),
         "new_proposals": db["change_proposals"].count_documents({"status": "pending", "change_type": "new"}),
@@ -578,6 +1103,7 @@ def dashboard_stats():
     }
     last_runs = list(db["scraping_runs"].find(sort=[("started_at", -1)]).limit(1)) if hasattr(db["scraping_runs"].find(), "limit") else db["scraping_runs"].find(sort=[("started_at", -1)])[:1]
     stats["last_scraping_execution"] = _serialize(last_runs[0]) if last_runs else None
+    cache_set("/dashboard/stats", {}, stats)
     return stats
 # Versioned API (documented) + legacy /api paths for backward compatibility.
 app.include_router(router, prefix="/api/v1")

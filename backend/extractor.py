@@ -1,7 +1,7 @@
 """
 Content extraction and TICT schema mapping.
 
-Transforms raw HTML (or Jina-markdown-wrapped content) into validated records
+Transforms raw HTML (or CloakBrowser-rendered content) into validated records
 for TICT collections (categories, branches, courses, coursesSections).
 Includes universal extraction heuristics, full-page text normalization,
 identifier/collection detection, and schema validation helpers.
@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
 # Supported TICT knowledge collections.
-TARGET_COLLECTIONS = ("categories", "branches", "courses", "coursesSections")
+TARGET_COLLECTIONS = ("categories", "branches", "courses", "coursesSections", "sources")
 
 
 class StrictRecord(BaseModel):
@@ -32,8 +32,9 @@ class CategoryRecord(StrictRecord):
     category_id: str
     title: str
     description: str = ""
-    slug: str
+    slug: str = ""
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    source_id: Optional[str] = None
 
 
 class BranchRecord(StrictRecord):
@@ -41,6 +42,7 @@ class BranchRecord(StrictRecord):
     branch_id: str
     name: str
     description: str = ""
+    source_id: Optional[str] = None
 
 
 class CourseRecord(StrictRecord):
@@ -51,6 +53,17 @@ class CourseRecord(StrictRecord):
     branch_id: str
     summary: str
     content_hash: str
+    source_id: Optional[str] = None
+
+
+class SourceRecord(StrictRecord):
+    """Schema for source/knowledge records."""
+    source_id: str
+    title: str
+    category_id: str = ""
+    branch_id: str = "general"
+    summary: str = ""
+    content_hash: str = ""
 
 
 class CourseSectionRecord(StrictRecord):
@@ -60,11 +73,12 @@ class CourseSectionRecord(StrictRecord):
     title: str
     body: str
     order: int
+    source_id: Optional[str] = None
 
 
 class ChangeProposalRecord(StrictRecord):
     """Schema for scraped content change proposals."""
-    target_collection: Literal["categories", "branches", "courses", "coursesSections"]
+    target_collection: Literal["categories", "branches", "courses", "coursesSections", "sources"]
     target_id: Optional[str] = None
     change_type: Literal["new", "updated", "duplicate", "conflict"]
     payload: Dict[str, Any]
@@ -74,7 +88,7 @@ class ChangeProposalRecord(StrictRecord):
 
 class VersionRecord(StrictRecord):
     """Schema for version history snapshots of knowledge records."""
-    collection_name: Literal["categories", "branches", "courses", "coursesSections"]
+    collection_name: Literal["categories", "branches", "courses", "coursesSections", "sources"]
     document_id: str
     version_number: int
     snapshot: Dict[str, Any]
@@ -86,6 +100,7 @@ RECORD_MODELS: Dict[str, Type[StrictRecord]] = {
     "categories": CategoryRecord,
     "branches": BranchRecord,
     "courses": CourseRecord,
+    "sources": SourceRecord,
     "coursesSections": CourseSectionRecord,
 }
 
@@ -127,34 +142,18 @@ COLLECTION_KEYWORDS = {
 }
 
 
+def _best_category(text: str) -> str:
+    return "undefined"
+
+
+
 def detect_target_collection(html: str, url: str = "") -> str:
     """Guess which TICT collection a whole page/document belongs to.
 
     Pages are treated as complete documents (no automatic section splitting),
     so detection returns a document-level collection.
     """
-    soup = BeautifulSoup(html, "html.parser")
-    declared = None
-    node = soup.select_one("meta[name='tict:type'], meta[property='tict:type'], [data-tict-type]")
-    if node:
-        declared = normalize_text(node.get("content") or node.get("data-tict-type"))
-    if declared:
-        lowered = declared.lower()
-        for candidate in ("categories", "branches", "courses"):
-            if candidate.rstrip("s") in lowered or candidate in lowered:
-                return candidate
-    path = urlparse(url).path.lower()
-    if re.search(r"/categories?(/|$)", path):
-        return "categories"
-    if re.search(r"/branches?(/|$)", path):
-        return "branches"
-    if '"@type"' in html and re.search(r'"@type"\s*:\s*"Course"', html):
-        return "courses"
-    if soup.select_one("[data-category-id], meta[name='tict:category_id']"):
-        return "categories"
-    if soup.select_one("[data-branch-id], meta[name='tict:branch_id']"):
-        return "branches"
-    return "courses"
+    return "sources"
 
 
 def derive_context(url: str, target_collection: str) -> Dict[str, str]:
@@ -206,27 +205,73 @@ def _title_from_url(url: str) -> Optional[str]:
     return None
 
 
+def _is_generic_site_title(title: Optional[str]) -> bool:
+    """Heuristic: titles that are likely site-wide banners rather than page titles."""
+    if not title:
+        return True
+    lowered = title.casefold()
+    generic_markers = (
+        "join us", "black hat", "summit", "conference", "subscribe",
+        "newsletter", "home", "welcome", "cookie",
+    )
+    return any(marker in lowered for marker in generic_markers)
+
+
+def _title_matches_slug(title: Optional[str], url: str) -> bool:
+    """Return True when the title shares meaningful tokens with the URL slug."""
+    if not title or not url:
+        return False
+    slug = _title_from_url(url) or ""
+    slug_tokens = {t for t in re.findall(r"[a-z0-9]+", slug.casefold()) if len(t) >= 3}
+    title_tokens = {t for t in re.findall(r"[a-z0-9]+", title.casefold()) if len(t) >= 3}
+    return bool(slug_tokens and title_tokens & slug_tokens)
+
+
 def _universal_title(soup: BeautifulSoup, url: str) -> Optional[str]:
-    # Check for Jina AI markdown format first
+    slug_title = _title_from_url(url)
+
+    # Jina AI markdown format: prefer a specific content heading over generic metadata.
     pre_tag = soup.select_one("pre")
     if pre_tag:
-        text = pre_tag.get_text(" ", strip=True)
-        # Try to extract title from Jina markdown format
-        for line in text.split("\n"):
-            line = line.strip()
-            if line.startswith("Title:"):
-                return normalize_text(line[6:].strip())
-            if line.startswith("# "):
-                return normalize_text(line[2:].strip())
-    
+        text = pre_tag.get_text("\n", strip=False)
+        meta_title = None
+        heading_candidates: List[str] = []
+        for raw in text.split("\n"):
+            line = raw.strip()
+            if meta_title is None and line.startswith("Title:"):
+                meta_title = normalize_text(line[6:].strip())
+            if re.match(r"^#{1,3}\s+", line):
+                heading = normalize_text(re.sub(r"^#{1,3}\s+", "", line))
+                if heading:
+                    heading_candidates.append(heading)
+        for heading in heading_candidates:
+            if _title_matches_slug(heading, url) or (not _is_generic_site_title(heading) and _is_generic_site_title(meta_title)):
+                return heading
+        if meta_title and not _is_generic_site_title(meta_title):
+            return meta_title
+        if heading_candidates:
+            return heading_candidates[0]
+        if slug_title:
+            return slug_title
+        if meta_title:
+            return meta_title
+
+    # Prefer headings inside main content containers before site-wide headings/meta.
+    for container_selector in ("main h1", "main h2", "article h1", "article h2", "[role='main'] h1", "[role='main'] h2"):
+        node = soup.select_one(container_selector)
+        if node is not None:
+            text = normalize_text(node.get_text(" ", strip=True))
+            if text and not _is_generic_site_title(text):
+                return text
+
     for selector in TITLE_FALLBACKS:
         node = soup.select_one(selector)
         if node is None:
             continue
         text = normalize_text(node.get("content") or node.get_text(" ", strip=True))
-        if text:
+        if text and (not _is_generic_site_title(text) or not slug_title):
             return text
-    return _title_from_url(url) or "Untitled page"
+    return slug_title or "Untitled page"
 
 
 def _universal_description(soup: BeautifulSoup) -> str:
@@ -350,26 +395,28 @@ def _universal_body(soup: BeautifulSoup) -> str:
 def extract_full_page_text(html: str, url: str = "") -> str:
     """Return the complete readable page text without HTML or markdown formatting."""
     soup = BeautifulSoup(html, "html.parser")
-    # Jina-wrapped content: markdown inside <pre>
+    # Rendered/browser content: markdown inside <pre> (Jina-style only)
     pre_tag = soup.select_one("pre")
     if pre_tag:
         raw = pre_tag.get_text("\n", strip=False)
-        lines = raw.split("\n")
-        content_lines = []
-        skip_meta_block = True
-        for line in lines:
-            stripped = line.strip()
-            if skip_meta_block:
-                if stripped.startswith("Title:") or stripped.startswith("URL Source:") or stripped.startswith("Final URL:") or stripped.startswith("Markdown Content:"):
-                    continue
-                if stripped == "":
-                    # skip blank lines in metadata header
-                    if not content_lines:
+        # Only treat as Jina markdown if it contains Jina-specific markers
+        if "Title:" in raw or "URL Source:" in raw or "Markdown Content:" in raw:
+            lines = raw.split("\n")
+            content_lines = []
+            skip_meta_block = True
+            for line in lines:
+                stripped = line.strip()
+                if skip_meta_block:
+                    if stripped.startswith("Title:") or stripped.startswith("URL Source:") or stripped.startswith("Final URL:") or stripped.startswith("Markdown Content:"):
                         continue
-                skip_meta_block = False
-            content_lines.append(line.rstrip())
-        if content_lines:
-            return _strip_markdown("\n".join(content_lines).strip())
+                    if stripped == "":
+                        # skip blank lines in metadata header
+                        if not content_lines:
+                            continue
+                    skip_meta_block = False
+                content_lines.append(line.rstrip())
+            if content_lines:
+                return _strip_markdown("\n".join(content_lines).strip())
     # Normal HTML: get full page text preserving line breaks
     root = soup.select_one("main, article, [role='main']") or soup.body or soup
     text = _visible_text_preserve_lines(root)
@@ -533,7 +580,28 @@ def extract_tict_payload(
             "branch_id": context.get("branch_id") or "",
             "summary": full_summary,
         }
+        if context.get("source_id"):
+            payload["source_id"] = context.get("source_id")
         payload["content_hash"] = _record_hash(payload)
+    elif target_collection == "sources" and is_universal:
+        title = _universal_title(soup, context.get("url", ""))
+        body = _universal_body(soup)
+        source_id = context.get("source_id") or slugify(title)
+        category_id = context.get("category_id") or _best_category(f"{title} {body}")
+        payload = {
+            "source_id": source_id,
+            "title": title,
+            "url": context.get("url", ""),
+            "category_id": category_id,
+            "branch_id": context.get("branch_id") or "general",
+            "summary": body if body else (_universal_description(soup) or ""),
+        }
+        if context.get("source_id"):
+            payload["source_id"] = context.get("source_id")
+        payload["content_hash"] = _record_hash(payload)
+        payload["_full_text"] = extract_full_page_text(html, context.get("url", ""))
+        return payload
+
     elif target_collection == "coursesSections" and is_universal:
         course_id = context.get("course_id")
         if not course_id:
@@ -549,6 +617,8 @@ def extract_tict_payload(
                 "body": section["body"],
                 "order": section["order"],
             }
+            if context.get("source_id"):
+                payload["source_id"] = context.get("source_id")
         else:
             title = _universal_title(soup, context.get("url", ""))
             body = _universal_body(soup)
@@ -559,12 +629,15 @@ def extract_tict_payload(
                 "body": body,
                 "order": context.get("order", 1),
             }
+            if context.get("source_id"):
+                payload["source_id"] = context.get("source_id")
     else:
         fields = {
             "categories": ("title", "description", "category_id", "slug"),
             "branches": ("title", "name", "description", "branch_id"),
             "courses": ("title", "summary", "body", "course_id", "category_id", "branch_id"),
             "coursesSections": ("title", "body", "course_id", "section_id", "order"),
+            "sources": ("title", "summary", "source_id", "category_id"),
         }[target_collection]
         values: Dict[str, Optional[str]] = {}
         for field in fields:
@@ -583,6 +656,8 @@ def extract_tict_payload(
                 "slug": values.get("slug") or slugify(title),
                 "created_at": datetime.now(timezone.utc),
             }
+            if context.get("source_id"):
+                payload["source_id"] = context.get("source_id")
         elif target_collection == "branches":
             name = values.get("name") or values.get("title") or _universal_title(soup, context.get("url", ""))
             payload = {
@@ -590,6 +665,8 @@ def extract_tict_payload(
                 "name": name,
                 "description": values.get("description") or _universal_description(soup),
             }
+            if context.get("source_id"):
+                payload["source_id"] = context.get("source_id")
         elif target_collection == "courses":
             title = values.get("title") or _universal_title(soup, context.get("url", ""))
             body = values.get("body") or _universal_body(soup)
@@ -600,6 +677,8 @@ def extract_tict_payload(
                 "branch_id": values.get("branch_id") or context.get("branch_id") or "",
                 "summary": values.get("summary") or _universal_description(soup) or body,
             }
+            if context.get("source_id"):
+                payload["source_id"] = context.get("source_id")
             payload["content_hash"] = _record_hash(payload)
         else:
             title = values.get("title") or _universal_title(soup, context.get("url", ""))
@@ -618,6 +697,8 @@ def extract_tict_payload(
                 "body": body,
                 "order": order,
             }
+            if context.get("source_id"):
+                payload["source_id"] = context.get("source_id")
     # Attach complete readable page text for review/UI (internal, stripped before approval storage).
     extracted_sections = payload.pop("_extracted_sections", None)
     full_text = extract_full_page_text(html, context.get("url", ""))
