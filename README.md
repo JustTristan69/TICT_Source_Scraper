@@ -126,11 +126,14 @@ The extractor is **universal**: it works without manual CSS selectors by detecti
 - **Configuration:**
   - `MONGODB_URI` (default: `mongodb://localhost:27017`)
   - `MONGODB_DATABASE` (default: `tict_poc`)
+  - API keys are stored in the MongoDB `apiKeys` collection as SHA-256 hashes; raw keys are shown once at creation and never stored. Send each request with `Authorization: Bearer <api-key>`. Create/revoke keys using the `backend.api_keys` CLI.
+  - `SCRAPE_INTERVAL_SECONDS` (default: `604800`, or 7 days) controls the repeat interval per source.
+  - `SCRAPE_SPREAD_SECONDS` (default: `900`, or 15 minutes) controls how far apart a batch of due sources is started. Scheduled scraping is sequential (one source at a time) to avoid overloading the system; set this to `0` to disable the spread delay.
 - `main.py` creates the FastAPI app with a lifespan hook that calls `initialize_database()`:
   - Connects to MongoDB and pings the server (raises a clear `ConnectionError` if unavailable).
   - Relaxes/aligns the `sources` collection validator (to allow `target_collection` to be absent/null for auto-detected sources) when possible.
   - Ensures collections exist and creates required indexes (including unique indexes on natural keys: `category_id`, `branch_id`, `course_id`, `section_id`).
-- The app mounts static assets at `/static`, serves the UI at `/`, and exposes versioned routes under `/api/v1` (and legacy `/api`).
+- The app mounts static assets at `/static`, serves the UI at `/`, and exposes versioned routes under `/api/v1` (and legacy `/api`). API endpoints require a key from MongoDB `apiKeys` in `Authorization: Bearer ...`; the UI prompts for it and keeps it in memory for the current page session. The docs/schema are public; API requests they make still require a bearer key.
 - **Caching:** read endpoints use `backend/cache.py` — a thread-safe, TTL-based cache (default 30s) with prefix-aware invalidation. Any write operation clears the cache so responses stay consistent.
 
 ### 2. Source submission and source review
@@ -296,14 +299,22 @@ The UI is a single-page app with the following views:
 
 From the project root, create a `.env` file (the repository ships with a `.env` that uses placeholders; replace the VirusTotal key with your own):
 
-Default values:
+Example configuration:
 ```env
 MONGODB_URI=mongodb://localhost:27017
 MONGODB_DATABASE=tict_poc
 VIRUSTOTAL_API_KEY=your_virustotal_api_key
 ```
 
-Source review uses the VirusTotal public API. Configure your API key to enable scans; source URLs are submitted to VirusTotal. If the scan is unavailable (missing key, API quota, network/API error, or incomplete result), the request remains pending and cannot be approved until resubmitted after a successful scan.
+Create an application API key after MongoDB is running:
+
+```powershell
+python -m backend.api_keys create --name "My integration"
+```
+
+Copy the generated key immediately; it is only printed once and cannot be retrieved from the database. Send it with every API request as `Authorization: Bearer <generated-key>`. List metadata with `python -m backend.api_keys list`, and revoke a key with `python -m backend.api_keys revoke <record-id>`. Keep the key private and use HTTPS when the service is exposed beyond localhost.
+
+All API requests (including the legacy `/api` routes) require `Authorization: Bearer <key>`. The key is a shared secret, not individual user accounts or role-based access; use HTTPS when exposed beyond localhost. The root UI and static files remain public, but UI data calls require the key. Source review uses the VirusTotal public API. Configure its separate `VIRUSTOTAL_API_KEY` to enable scans; source URLs are submitted to VirusTotal. If the scan is unavailable (missing key, API quota, network/API error, or incomplete result), the request remains pending and cannot be approved until resubmitted after a successful scan.
 
 ### 2. Install dependencies
 

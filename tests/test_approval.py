@@ -1,6 +1,6 @@
 "Tests for knowledge proposal approval and versioning."""
 import pytest
-from backend.approval import approve_proposal, bulk_approve_new_proposals
+from backend.review.approval import approve_proposal, bulk_approve_new_proposals
 
 def test_unapproved_proposal_never_enters_knowledge(test_db):
     db, _client = test_db

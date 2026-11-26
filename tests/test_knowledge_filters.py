@@ -1,13 +1,17 @@
 from fastapi.testclient import TestClient
-from backend import database, main
-from backend.database import MemoryDatabase
+from backend.core import database
+from backend import main
+from backend.core.database import MemoryDatabase
+from backend.auth.api_keys import create_api_key
 
 def test_knowledge_filters_combine_and_search_fields(monkeypatch):
     db = MemoryDatabase()
+    api_key = create_api_key(db, "knowledge-filter-test")
     database.use_test_database(db)
+    monkeypatch.setattr(main, "get_database", lambda: db)
     monkeypatch.setattr(main, "is_private_or_local_destination", lambda _url: False)
     monkeypatch.setattr(main, "scan_source_metadata", lambda _data: {"provider": "VirusTotal", "status": "unavailable", "verdict": "unavailable", "score": None, "reasons": [], "scope": "test"})
-    client_context = TestClient(main.app)
+    client_context = TestClient(main.app, headers={"Authorization": f"Bearer {api_key}"})
     client = client_context.__enter__()
     db["courses"].insert_one({"_id": "course-a", "course_id": "a", "title": "Privacy Basics", "summary": "online safety", "category_id": "privacy", "branch_id": "policy"})
     db["courses"].insert_one({"_id": "course-b", "course_id": "b", "title": "Climate Guide", "summary": "privacy online", "category_id": "climate", "branch_id": "policy"})

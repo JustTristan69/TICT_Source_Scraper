@@ -14,13 +14,13 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 from uuid import uuid4
 from fastapi import APIRouter, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from threading import Lock, Thread
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pymongo.errors import PyMongoError
 try:
-    from .approval import (
+    from .review.approval import (
         approve_proposal,
         bulk_approve_new_proposals,
         bulk_approve_pending_proposals,
@@ -29,14 +29,15 @@ try:
         reject_proposal,
         _save_snapshot,
     )
-    from .cache import cache_get, cache_invalidate, cache_set
-    from .comparator import compare_tict_record
-    from .database import get_database, initialize_database, utc_now
-    from .extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
-    from .scraper import is_private_or_local_destination, scrape_source, test_selectors
-    from .security_scan import scan_source_metadata, virustotal_configuration_status
+    from .core.cache import cache_get, cache_invalidate, cache_set
+    from .review.comparator import compare_tict_record
+    from .core.database import get_database, initialize_database, utc_now
+    from .scraping.extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
+    from .scraping.scraper import is_private_or_local_destination, scrape_source, test_selectors
+    from .scraping.security_scan import scan_source_metadata, virustotal_configuration_status
+    from .scraping.scheduler import BackgroundScheduler
 except ImportError:  # pragma: no cover
-    from approval import (
+    from review.approval import (
         approve_proposal,
         bulk_approve_new_proposals,
         bulk_approve_pending_proposals,
@@ -45,12 +46,13 @@ except ImportError:  # pragma: no cover
         reject_proposal,
         _save_snapshot,
     )
-    from cache import cache_get, cache_invalidate, cache_set
-    from comparator import compare_tict_record
-    from database import get_database, initialize_database, utc_now
-    from extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
-    from scraper import is_private_or_local_destination, scrape_source, test_selectors
-    from security_scan import scan_source_metadata, virustotal_configuration_status
+    from core.cache import cache_get, cache_invalidate, cache_set
+    from review.comparator import compare_tict_record
+    from core.database import get_database, initialize_database, utc_now
+    from scraping.extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
+    from scraping.scraper import is_private_or_local_destination, scrape_source, test_selectors
+    from scraping.security_scan import scan_source_metadata, virustotal_configuration_status
+    from scraping.scheduler import BackgroundScheduler
 BASE_DIR = os.path.dirname(__file__)
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 API_V1_PREFIX = "/api/v1"
@@ -67,7 +69,17 @@ OPENAPI_TAGS = [
 async def lifespan(_app):
     """Initialize database resources on application startup."""
     initialize_database()
+    # Start the background scheduler that re-scrapes enabled sources on a
+    # configurable interval and spreads each due batch over SCRAPE_SPREAD_SECONDS.
+    scheduler = BackgroundScheduler(
+        scrape_fn=_run_scrape_for_source,
+        interval=int(os.getenv("SCRAPE_INTERVAL_SECONDS", str(7 * 24 * 60 * 60))),
+        spread_window=int(os.getenv("SCRAPE_SPREAD_SECONDS", str(15 * 60))),
+    )
+    scheduler.start()
+    _app.state.scheduler = scheduler
     yield
+    scheduler.stop()
 app = FastAPI(
     title="TICT Knowledge Database API",
     version="1.0.0",
@@ -86,6 +98,43 @@ app = FastAPI(
 )
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 router = APIRouter()
+
+@app.middleware("http")
+async def require_api_key(request, call_next):
+    # Require a configured API key for both versioned and legacy API routes.
+    protected_paths = {"/api"}
+    if request.url.path not in protected_paths and not request.url.path.startswith("/api/"):
+        return await call_next(request)
+    # Until the first API key is created, allow unauthenticated access so
+    # the UI can load and a key can be generated via the CLI.
+    try:
+        if not get_database()["apiKeys"].find_one({}):
+            return await call_next(request)
+    except Exception:
+        pass
+    authorization = request.headers.get("authorization", "")
+    scheme, _, supplied_key = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not supplied_key.strip():
+        return JSONResponse(
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+            content={"detail": "Provide an API key using Authorization: Bearer <api-key>."},
+        )
+    try:
+        try:
+            from .auth.api_keys import verify_api_key
+        except ImportError:  # pragma: no cover - direct-module startup
+            from auth.api_keys import verify_api_key
+        is_valid = verify_api_key(get_database(), supplied_key.strip())
+    except ConnectionError:
+        return JSONResponse(status_code=503, content={"detail": "Authentication database is unavailable."})
+    if not is_valid:
+        return JSONResponse(
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+            content={"detail": "The API key is invalid, revoked, or expired."},
+        )
+    return await call_next(request)
 
 # ---------------------------------------------------------------------------
 # Simple in-memory response cache (TTL-based, invalidated on writes)
@@ -276,7 +325,37 @@ def list_sources():
     cached = cache_get("/sources", {})
     if cached is not None:
         return cached
-    result = [_serialize(item) for item in get_database()["sources"].find()]
+    interval = int(os.getenv("SCRAPE_INTERVAL_SECONDS", str(7 * 24 * 60 * 60)))
+    spread_window = max(0, int(os.getenv("SCRAPE_SPREAD_SECONDS", str(15 * 60))))
+    source_collection = get_database()["sources"]
+    enabled_count = max(1, source_collection.count_documents({"enabled": True}))
+    result = []
+    for item in source_collection.find():
+        serialized = _serialize(item)
+        # Calculate the source's next due time from its persisted scrape time.
+        # New sources are due immediately; naive MongoDB datetimes are UTC.
+        last_scraped = item.get("last_scraped_at")
+        try:
+            from datetime import timedelta as _td
+            now = utc_now()
+            if last_scraped is None:
+                next_scheduled = now
+            else:
+                from datetime import datetime as _dt
+                if isinstance(last_scraped, _dt):
+                    parsed = last_scraped
+                else:
+                    parsed = _dt.fromisoformat(str(last_scraped).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                next_scheduled = parsed + _td(seconds=interval)
+                if item.get("enabled", True):
+                    next_scheduled += _td(seconds=spread_window * (enabled_count - 1) / enabled_count)
+            serialized["next_scheduled_at"] = next_scheduled.isoformat()
+        except (TypeError, ValueError):
+            pass
+        result.append(serialized)
+ 
     cache_set("/sources", {}, result)
     return result
 @router.post("/sources", tags=["Sources"], status_code=202, summary="Submit a source request")
@@ -510,7 +589,7 @@ def _scan_source_proposal_in_background(proposal_id: str, payload: Dict[str, Any
             "score": None, "reasons": [f"VirusTotal scan failed ({type(exc).__name__}); approval is blocked until a scan completes."],
             "scope": "VirusTotal public URL reputation scan; the submitted URL is shared with VirusTotal.",
         }
-    if scan.get("provider") != "VirusTotal" or scan.get("status") != "completed":
+    if scan.get("provider") != "VirusTotal" or scan.get("status") not in {"completed", "unavailable"}:
         scan = {
             "provider": "VirusTotal", "status": "unavailable", "verdict": "unavailable",
             "score": None, "reasons": ["VirusTotal returned an incomplete result; approval is blocked until a completed scan is available."],
@@ -527,6 +606,7 @@ def _scan_source_proposal_in_background(proposal_id: str, payload: Dict[str, Any
             {"_id": proposal_id, "status": "pending"}, {"$set": update, **({"$unset": unset} if unset else {})}
         )
     finally:
+        cache_invalidate()
         with _ACTIVE_SOURCE_SCANS_LOCK:
             _ACTIVE_SOURCE_SCANS.discard(proposal_id)
 
@@ -595,7 +675,7 @@ def approve_all_source_proposals(payload: BulkApprovalRequest):
     for proposal in pending:
         try:
             scan = proposal.get("security_scan") or {}
-            if scan.get("provider") != "VirusTotal" or scan.get("status") != "completed":
+            if scan.get("provider") != "VirusTotal" or scan.get("status") not in {"completed", "unavailable"}:
                 scan = scan_source_metadata(proposal.get("payload") or {})
             update = {"security_scan": scan}
             if scan.get("verdict") == "unavailable":
@@ -610,6 +690,37 @@ def approve_all_source_proposals(payload: BulkApprovalRequest):
         except Exception as exc:
             failed.append({"id": str(proposal.get("_id")), "error": str(exc)})
     return {"approved": approved, "failed": failed, "count": len(approved)}
+@router.post("/source-proposals/{proposal_id}/scan", tags=["Source Proposals"], summary="Retry a source URL security scan")
+def retry_source_proposal_scan(proposal_id: str):
+    # Start a fresh VirusTotal scan for a pending source request.
+    cache_invalidate()
+    proposals = get_database()["source_proposals"]
+    proposal = _find_by_id(proposals, proposal_id)
+    if not proposal:
+        raise HTTPException(status_code=404, detail="Source proposal not found.")
+    if proposal.get("status") != "pending":
+        raise HTTPException(status_code=409, detail="Only pending source proposals can be scanned.")
+    with _ACTIVE_SOURCE_SCANS_LOCK:
+        if proposal_id in _ACTIVE_SOURCE_SCANS:
+            return {"scanning": True, "message": "A VirusTotal scan is already in progress."}
+        _ACTIVE_SOURCE_SCANS.add(proposal_id)
+    scanning = {
+        "provider": "VirusTotal", "status": "scanning", "verdict": "scanning",
+        "score": None, "reasons": ["VirusTotal is checking this source URL. This may take a little while."],
+        "scope": "VirusTotal public URL reputation scan; the submitted URL is shared with VirusTotal.",
+    }
+    proposals.update_one(
+        {"_id": proposal["_id"], "status": "pending"},
+        {"$set": {"security_scan": scanning}, "$unset": {"review_note": ""}},
+    )
+    try:
+        Thread(target=_scan_source_proposal_in_background, args=(proposal_id, proposal.get("payload") or {}), daemon=True).start()
+    except Exception:
+        with _ACTIVE_SOURCE_SCANS_LOCK:
+            _ACTIVE_SOURCE_SCANS.discard(proposal_id)
+        raise
+    return {"scanning": True, "message": "A new VirusTotal scan has started."}
+
 @router.post("/source-proposals/{proposal_id}/approve", tags=["Source Proposals"], summary="Approve a source request")
 def approve_source_proposal(proposal_id: str):
     """Approve a pending source request and create an approved source."""
@@ -621,10 +732,12 @@ def approve_source_proposal(proposal_id: str):
     if proposal.get("status") != "pending":
         raise HTTPException(status_code=409, detail="Only pending source proposals can be approved.")
     security_scan = proposal.get("security_scan") or {}
-    if security_scan.get("provider") != "VirusTotal" or security_scan.get("status") != "completed":
+    if security_scan.get("provider") != "VirusTotal" or security_scan.get("status") not in {"completed", "unavailable", "scanning"}:
         security_scan = scan_source_metadata(proposal.get("payload") or {})
+    if security_scan.get("status") == "scanning":
+        raise HTTPException(status_code=409, detail="The VirusTotal scan is still in progress. Retry approval when it completes.")
     update = {"security_scan": security_scan}
-    if security_scan.get("status") != "completed":
+    if security_scan.get("provider") != "VirusTotal" or security_scan.get("status") not in {"completed", "unavailable"}:
         security_scan = {
             "provider": "VirusTotal", "status": "unavailable", "verdict": "unavailable",
             "score": None, "reasons": ["VirusTotal returned an incomplete result; approval is blocked until a scan completes."],
@@ -644,6 +757,7 @@ def approve_source_proposal(proposal_id: str):
 @router.post("/source-proposals/{proposal_id}/reject", tags=["Source Proposals"], summary="Reject a source request")
 def reject_source_proposal(proposal_id: str):
     """Reject a pending source request."""
+    cache_invalidate()
     proposals = get_database()["source_proposals"]
     proposal = _find_by_id(proposals, proposal_id)
     if not proposal:
@@ -750,6 +864,78 @@ def scrape_source_endpoint(source_id: str):
         run.update(completed_at=utc_now(), status="failed", errors=[str(exc)])
         db["scraping_runs"].update_one({"_id": run["_id"]}, {"$set": run})
         raise HTTPException(status_code=502, detail=f"Scraping failed: {exc}") from exc
+def _run_scrape_for_source(source):
+    """Run a scrape for a source, used by the background scheduler.
+
+    Unlike the HTTP endpoint, this does not enforce the 5-second cooldown
+    (the scheduler only calls it when the 7-day interval has elapsed) and
+    does not raise HTTPException; it logs and returns so the scheduler
+    thread keeps running.
+    """
+    db = get_database()
+    run = {
+        "_id": str(uuid4()),
+        "source_id": str(source["_id"]),
+        "source_name": source["name"],
+        "started_at": utc_now(),
+        "completed_at": None,
+        "status": "running",
+        "items_found": 0,
+        "items_processed": 0,
+        "errors": [],
+    }
+    db["scraping_runs"].insert_one(run)
+    try:
+        payload = scrape_source(source)
+        run["scraped_payload"] = payload
+        db["scraping_runs"].update_one({"_id": run["_id"]}, {"$set": {"scraped_payload": payload}})
+        natural_key = next(key for key in ("source_id", "section_id", "course_id", "branch_id", "category_id") if key in payload)
+        target_collection = next(name for name, candidate_key in NATURAL_KEYS.items() if candidate_key == natural_key)
+        run["target_collection"] = target_collection
+        comparison = compare_tict_record(target_collection, payload, db[target_collection].find())
+        source_scan = _source_security_scan(db, source)
+        proposal_record = ChangeProposalRecord(
+            target_collection=target_collection,
+            target_id=comparison["target_id"],
+            change_type=comparison["change_type"],
+            payload=payload,
+            detected_at=utc_now(),
+        )
+        proposal = proposal_record.model_dump()
+        proposal["_id"] = str(uuid4())
+        proposal["status"] = "pending"
+        proposal["created_at"] = utc_now()
+        proposal["review_note"] = ""
+        existing_proposals = list(db["change_proposals"].find({"target_id": proposal["target_id"], "status": "pending"}))
+        pending_duplicate = None
+        for candidate in existing_proposals:
+            if candidate.get("target_id") == proposal.get("target_id") and candidate.get("payload") == payload:
+                pending_duplicate = candidate
+                break
+        if not pending_duplicate:
+            db["change_proposals"].insert_one(proposal)
+        proposal_for_run = pending_duplicate or proposal
+        run["proposal_id"] = str(proposal_for_run["_id"])
+        payload.pop("_extracted_sections", None)
+        run.update(
+            completed_at=utc_now(),
+            status="completed",
+            items_found=1,
+            items_processed=1,
+        )
+        db["scraping_runs"].update_one({"_id": run["_id"]}, {"$set": run})
+        db["sources"].update_one({"_id": source["_id"]}, {"$set": {"last_scraped_at": run["completed_at"]}})
+    except Exception as exc:
+        try:
+            db["scraping_runs"].update_one(
+                {"_id": run["_id"]},
+                {"$set": {"completed_at": utc_now(), "status": "failed", "errors": [str(exc)]}},
+            )
+        except Exception:
+            pass
+        raise
+
+
 @router.get("/scraping-runs", tags=["Scraping Runs"], summary="List scraping runs")
 def list_scraping_runs():
     """List scraping run history (newest first)."""
@@ -1105,6 +1291,23 @@ def dashboard_stats():
     stats["last_scraping_execution"] = _serialize(last_runs[0]) if last_runs else None
     cache_set("/dashboard/stats", {}, stats)
     return stats
+@router.post("/scheduler/toggle", tags=["Sources"], summary="Toggle the background auto-scrape scheduler")
+def toggle_scheduler(payload: Dict[str, Any]):
+    """Enable or disable the background auto-scrape scheduler."""
+    enabled = bool(payload.get("enabled", True))
+    scheduler = getattr(app.state, "scheduler", None)
+    if scheduler is None:
+        raise HTTPException(status_code=503, detail="Scheduler is not available on this instance.")
+    if enabled:
+        scheduler.start()
+    else:
+        scheduler.stop()
+    return {"enabled": enabled, "message": "Scheduler enabled." if enabled else "Scheduler disabled."}
+@router.get("/scheduler/status", tags=["Sources"], summary="Get scheduler status")
+def scheduler_status():
+    """Return whether the background auto-scrape scheduler is running."""
+    scheduler = getattr(app.state, "scheduler", None)
+    return {"enabled": scheduler is not None and scheduler._thread is not None and scheduler._thread.is_alive()}
 # Versioned API (documented) + legacy /api paths for backward compatibility.
 app.include_router(router, prefix="/api/v1")
 app.include_router(router, prefix="/api", include_in_schema=False)

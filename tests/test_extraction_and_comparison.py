@@ -1,8 +1,8 @@
 "Focused tests for extraction, schema validation, and record comparison."""
 import os
 import pytest
-from backend.comparator import compare_tict_record
-from backend.extractor import extract_tict_payload, validate_tict_record
+from backend.review.comparator import compare_tict_record
+from backend.scraping.extractor import extract_tict_payload, validate_tict_record
 
 def test_extract_course_schema_from_sample_html():
     sample_path = os.path.join(os.path.dirname(__file__), "..", "sample_data", "sample_article.html")

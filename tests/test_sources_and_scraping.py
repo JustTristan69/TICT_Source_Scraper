@@ -1,7 +1,9 @@
 "API and scraper behavior tests for sources, runs, and previews."""
+from datetime import datetime, timedelta
 from urllib.robotparser import RobotFileParser
 import fitz
-from backend import main, scraper
+from backend import main
+from backend.scraping import scraper
 
 def test_source_endpoints_store_tict_source_fields(test_db):
     db, client = test_db
@@ -21,6 +23,26 @@ def test_source_endpoints_store_tict_source_fields(test_db):
     assert stats["collections"]["courses"] == 0
     assert stats["collections"]["branches"] == 0
     assert "sources" not in stats["collections"]
+
+def test_sources_include_next_scrape_time_for_naive_mongodb_timestamps(test_db):
+    db, client = test_db
+    last_scraped = datetime.utcnow() - timedelta(days=1)
+    db["sources"].insert_one({
+        "_id": "source-with-schedule",
+        "name": "Scheduled source",
+        "url": "https://example.com/scheduled",
+        "enabled": False,
+        "last_scraped_at": last_scraped,
+    })
+    main.cache_invalidate()
+
+    response = client.get("/api/sources")
+
+    assert response.status_code == 200
+    source = response.json()[0]
+    assert source["next_scheduled_at"]
+    assert source["next_scheduled_at"].startswith((last_scraped + timedelta(days=7)).date().isoformat())
+
 
 def test_rejected_source_request_never_enters_sources(test_db):
     db, client = test_db
@@ -85,7 +107,7 @@ def test_duplicate_source_request_is_not_staged(test_db):
     assert db["source_proposals"].count_documents({"status": "pending"}) == 1
 
 def test_mongodb_connection_errors_are_explicit(monkeypatch):
-    from backend import database
+    from backend.core import database
     database.use_test_database(None)
     class UnavailableMongoClient:
         def __init__(self, *_args, **_kwargs): pass
@@ -139,8 +161,8 @@ def test_preview_endpoint_returns_full_content_without_storing(test_db, monkeypa
     assert db["change_proposals"].count_documents({}) == 0
 
 def test_approving_scraped_source_updates_registry_record_in_place(test_db):
-    from backend.comparator import compare_tict_record
-    from backend.approval import approve_proposal
+    from backend.review.comparator import compare_tict_record
+    from backend.review.approval import approve_proposal
     db, _client = test_db
     source = {"_id": "source-knowledge-1", "name": "Example source", "url": "https://example.com/knowledge", "enabled": True, "selectors": {"title": "h1"}, "target_collection": None}
     db["sources"].insert_one(source)
@@ -184,3 +206,33 @@ def test_pdf_scrape_extracts_text(monkeypatch):
     html = scraper.fetch_html("https://example.com/handbook.pdf")
     assert "PDF Security Handbook" in html
     assert "Readable extracted text from this PDF document." in html
+
+
+def test_retry_source_scan_preserves_actionable_unavailable_reason(test_db, monkeypatch):
+    db, client = test_db
+    proposal = {
+        "_id": "gdpr-proposal",
+        "payload": {"name": "GDPR", "url": "https://gdpr.eu.org/full.pdf"},
+        "status": "pending",
+        "security_scan": {"provider": "VirusTotal", "status": "unavailable", "verdict": "unavailable", "reasons": ["Previous scan did not finish."]},
+    }
+    db["source_proposals"].insert_one(proposal)
+    monkeypatch.setattr(main, "scan_source_metadata", lambda _payload: {
+        "provider": "VirusTotal", "status": "unavailable", "verdict": "unavailable",
+        "score": None, "reasons": ["VirusTotal rate limit exceeded (HTTP 429). Wait before retrying."],
+    })
+
+    class ImmediateThread:
+        def __init__(self, target, args, daemon):
+            self.target = target
+            self.args = args
+        def start(self):
+            self.target(*self.args)
+
+    monkeypatch.setattr(main, "Thread", ImmediateThread)
+    response = client.post("/api/source-proposals/gdpr-proposal/scan")
+
+    assert response.status_code == 200
+    stored = db["source_proposals"].find_one({"_id": "gdpr-proposal"})
+    assert stored["security_scan"]["status"] == "unavailable"
+    assert stored["security_scan"]["reasons"] == ["VirusTotal rate limit exceeded (HTTP 429). Wait before retrying."]

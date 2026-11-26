@@ -18,8 +18,8 @@ const state = {
   knowledgeFilter: { category: '', branch: '', collection: '' },
   knowledgeLoadToken: 0,
 };
-const allowedCollections = ['categories', 'branches', 'courses', 'coursesSections'];
-const knowledgeCollectionLabels = { categories: 'Categories', branches: 'Branches', courses: 'Courses', coursesSections: 'Sections' };
+const allowedCollections = ['categories', 'branches', 'courses', 'coursesSections', 'sources'];
+const knowledgeCollectionLabels = { categories: 'Categories', branches: 'Branches', courses: 'Courses', coursesSections: 'Sections', sources: 'Sources' };
 const categoryPalette = ['cat-teal', 'cat-indigo', 'cat-amber', 'cat-rose', 'cat-cyan', 'cat-emerald', 'cat-violet', 'cat-orange'];
 
 /** Return a stable palette class for a category identifier. */
@@ -119,12 +119,73 @@ function formatError(detail) {
 /* API client                                                                 */
 /* -------------------------------------------------------------------------- */
 
+let sessionApiKey = '';
+const loginOverlay = document.getElementById('login-overlay');
+const loginForm = document.getElementById('login-form');
+const loginError = document.getElementById('login-error');
+const appShell = document.querySelector('.app-shell');
+
+function lockApp() {
+  sessionApiKey = '';
+  appShell.style.display = 'none';
+  if (loginOverlay) loginOverlay.classList.remove('hidden');
+}
+
+function unlockApp() {
+  appShell.style.display = '';
+  if (loginOverlay) loginOverlay.classList.add('hidden');
+}
+
+/** Validate a supplied API key by calling a protected endpoint. */
+async function validateApiKey(key) {
+  try {
+    const response = await fetch('/api/dashboard/stats', {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    if (response.status === 401) return false;
+    if (!response.ok) return false;
+    await response.json();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const api = {
   async request(url, options = {}) {
-    const response = await fetch(url, {
-      headers: { 'Content-Type': 'application/json' },
-      ...options,
-    });
+    const headers = { 'Content-Type': 'application/json', ...options.headers };
+    if (!sessionApiKey) {
+      lockApp();
+      throw new Error('An API key is required to load this data.');
+    }
+    headers.Authorization = `Bearer ${sessionApiKey}`;
+    let response = await fetch(url, { ...options, headers });
+    if (response.status === 401) {
+      sessionApiKey = '';
+      lockApp();
+      const apiKey = window.prompt('The API key was rejected. Enter a valid key:') || '';
+      if (!apiKey) throw new Error('A valid API key is required to load this data.');
+      const valid = await validateApiKey(apiKey);
+      if (!valid) {
+        sessionApiKey = '';
+        lockApp();
+        throw new Error('The API key was rejected or revoked. Retry the request and enter a valid key.');
+      }
+      sessionApiKey = apiKey;
+      unlockApp();
+      headers.Authorization = `Bearer ${apiKey}`;
+      response = await fetch(url, { ...options, headers });
+      if (response.status === 401) {
+        sessionApiKey = '';
+        lockApp();
+        throw new Error('The API key was rejected or revoked. Retry the request and enter a valid key.');
+      }
+    }
+    if (response.status === 401) {
+      sessionApiKey = '';
+      lockApp();
+      throw new Error('The API key was rejected or revoked. Retry the request and enter a valid key.');
+    }
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(formatError(body.detail));
     return body;
@@ -158,6 +219,23 @@ function formatDate(value) {
   if (!value) return 'Not available';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? escapeHtml(value) : date.toLocaleString();
+}
+
+/** Format a future ISO timestamp as a relative countdown ("in 6 days 12h"). */
+function formatCountdown(isoValue) {
+  if (!isoValue) return 'Not scheduled';
+  const target = new Date(isoValue).getTime();
+  if (Number.isNaN(target)) return 'Not scheduled';
+  const diffMs = target - Date.now();
+  if (diffMs <= 0) return 'Overdue';
+  const seconds = Math.floor(diffMs / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return `in ${days} day${days === 1 ? '' : 's'} ${hours % 24}h`;
+  if (hours > 0) return `in ${hours} hour${hours === 1 ? '' : 's'} ${minutes % 60}m`;
+  if (minutes > 0) return `in ${minutes} minute${minutes === 1 ? '' : 's'}`;
+  return `in ${seconds} second${seconds === 1 ? '' : 's'}`;
 }
 
 function badge(value) {
@@ -221,8 +299,9 @@ function bindLoadMore(container, rerender) {
   });
 }
 
-function showPage(name) {
+function showPage(name, loadData = true) {
   state.page = name;
+  state.pageDataLoaded = loadData;
   document.querySelectorAll('.nav-item').forEach((button) => {
     button.classList.toggle('active', button.dataset.page === name);
   });
@@ -232,7 +311,12 @@ function showPage(name) {
     dashboard: 'Dashboard', sources: 'Sources', history: 'Scraping History',
     review: 'Review Center', knowledge: 'Knowledge Database',
   }[name];
-  renderPage(name);
+  if (loadData) {
+    renderPage(name);
+  } else {
+    const labels = { dashboard: 'dashboard', sources: 'sources', history: 'scraping history', review: 'review center', knowledge: 'knowledge database' };
+    pageMap[name].innerHTML = `<div class="panel"><p>${escapeHtml(labels[name] || 'page')} data has not been requested yet.</p><button class="primary-btn" type="button" data-load-page="${escapeHtml(name)}">Load ${escapeHtml(labels[name] || 'page')} data</button></div>`;
+  }
 }
 
 /**
@@ -261,8 +345,13 @@ function preserveFocus(renders) {
 }
 
 function renderPage(name) {
+  if (name === 'sources') {
+    // Render the page shell without requesting protected data on page open.
+    state.schedulerEnabled = state.schedulerEnabled ?? true;
+    renderSources();
+    return;
+  }
   if (name === 'dashboard') renderDashboard();
-  if (name === 'sources') renderSources();
   if (name === 'history') renderHistory();
   if (name === 'review') renderReview();
   if (name === 'knowledge') renderKnowledge();
@@ -292,7 +381,7 @@ async function renderDashboard() {
         <article class="stat-card">
           <div class="stat-card-top"><span class="stat-icon">${icon('knowledge')}</span><span class="label">Knowledge items</span></div>
           <div class="value">${totalKnowledge}</div>
-          <div class="stat-caption">${counts.courses} courses · ${counts.coursesSections} sections</div>
+          <div class="stat-caption">${counts.categories} categories · ${counts.branches} branches · ${counts.courses} courses · ${counts.coursesSections} sections · ${stats.sources || 0} sources</div>
         </article>
         <article class="stat-card">
           <div class="stat-card-top"><span class="stat-icon is-green">${icon('sources')}</span><span class="label">Active sources</span></div>
@@ -316,6 +405,7 @@ async function renderDashboard() {
           <div><span>Branches</span><strong>${counts.branches}</strong></div>
           <div><span>Courses</span><strong>${counts.courses}</strong></div>
           <div><span>Course sections</span><strong>${counts.coursesSections}</strong></div>
+          <div><span>Sources</span><strong>${stats.sources || 0}</strong></div>
         </div>
       </section>
       <div class="dashboard-bottom">
@@ -484,6 +574,12 @@ async function renderSources() {
         <td><a class="source-url" href="${escapeHtml(source.url)}" target="_blank" rel="noreferrer" title="${escapeHtml(source.url)}">${escapeHtml(source.url)}</a></td>
         <td><span class="source-status ${source.enabled ? 'is-enabled' : 'is-disabled'}"><span></span>${source.enabled ? 'Enabled' : 'Disabled'}</span></td>
         <td>${formatDate(source.last_scraped_at)}</td>
+        <td>${!source.enabled
+          ? '<span class="next-scrape is-paused">Paused while disabled</span>'
+          : source.next_scheduled_at
+            ? `<div class="next-scrape-card"><span class="next-scrape-indicator" aria-hidden="true"></span><div><strong class="next-scrape" data-next-at="${escapeHtml(source.next_scheduled_at)}">${escapeHtml(formatCountdown(source.next_scheduled_at))}</strong><small title="${escapeHtml(formatDate(source.next_scheduled_at))}">Next automatic scrape</small></div></div>`
+            : '<span class="muted">Not scheduled</span>'}</td>
+ 
         <td><div class="source-actions">
           <button class="action-btn info-action" data-source-action="info" data-id="${escapeHtml(source.id)}" title="Info" aria-label="Info">${icon('info', 16)}</button>
           <button class="action-btn text-action" data-source-action="fulltext" data-id="${escapeHtml(source.id)}" title="Full text" aria-label="Full text">${icon('text', 16)}</button>
@@ -495,10 +591,16 @@ async function renderSources() {
       </tr>`).join('');
     container.innerHTML = `
       <div class="panel sources-panel"><div class="panel-heading"><div><h3>Configured Sources</h3><p>Manage approved websites and view the latest extracted content.</p></div><div class="source-heading-actions"><span class="source-count">${filtered.length}${filtered.length !== sources.length ? ` / ${sources.length}` : ''} sources</span><button id="show-source-form" class="primary-btn">${icon('new', 16)} Add source</button></div></div>
-        <div class="listing-toolbar"><label class="listing-search">Search sources<input id="sources-search" type="search" placeholder="Search by name, URL, status..." value="${escapeHtml(state.searches.sources || '')}" /></label></div>
+        <div class="listing-toolbar">
+        <label class="listing-search">Search sources<input id="sources-search" type="search" placeholder="Search by name, URL, status..." value="${escapeHtml(state.searches.sources || '')}" /></label>
+        <div class="scheduler-switch-wrap">
+          <span class="scheduler-label" id="scheduler-countdown-label">Auto-scrape every 7 days</span>
+          <label class="switch"><input type="checkbox" id="scheduler-enabled" ${state.schedulerEnabled ? 'checked' : ''} /><span class="slider"></span></label>
+        </div>
+      </div>
         <div class="table-wrap">
-        <table><thead><tr><th>Source</th><th>Website</th><th>Status</th><th>Last scraped</th><th>Actions</th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="5"><div class="empty-state">${sources.length ? 'No sources match this search.' : 'No approved sources yet.'}</div></td></tr>`}</tbody></table>
+        <table><thead><tr><th>Source</th><th>Website</th><th>Status</th><th>Last scraped</th><th>Next scrape</th><th>Actions</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="6"><div class="empty-state">${sources.length ? 'No sources match this search.' : 'No approved sources yet.'}</div></td></tr>`}</tbody></table>
       </div>${loadMoreControl('sources', shown, filtered.length, 'sources')}</div>
       <div id="source-form-panel" class="panel" hidden>
         <div class="panel-heading"><div><h3>Add Source</h3><p>Just give it a name and a URL. The scraper automatically extracts all content and creates review proposals.</p></div><button id="hide-source-form" class="secondary-btn" type="button">Cancel</button></div>
@@ -519,6 +621,44 @@ async function renderSources() {
       searchInput.addEventListener('input', () => { state.searches.sources = searchInput.value; resetVisible('sources'); preserveFocus(renderSources); });
       searchInput.focus();
       searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+    }
+    const schedulerToggle = container.querySelector('#scheduler-enabled');
+    if (schedulerToggle) {
+      schedulerToggle.addEventListener('change', async () => {
+        state.schedulerEnabled = schedulerToggle.checked;
+        try {
+          await api.post('/api/scheduler/toggle', { enabled: state.schedulerEnabled });
+          notify(state.schedulerEnabled ? 'Auto-scrape enabled.' : 'Auto-scrape disabled.');
+        } catch (error) { notify(error.message, 'error'); }
+      });
+    }
+    // Live countdown: show the exact time remaining until the next scrape.
+    const countdownLabel = container.querySelector('#scheduler-countdown-label');
+    if (countdownLabel) {
+      const nextAt = sources
+        .filter((source) => source.enabled)
+        .map((source) => source.next_scheduled_at)
+        .filter(Boolean)
+        .sort()
+        .shift();
+      const updateCountdown = () => {
+        container.querySelectorAll('.next-scrape[data-next-at]').forEach((element) => {
+          element.textContent = formatCountdown(element.dataset.nextAt);
+        });
+        if (!state.schedulerEnabled) { countdownLabel.textContent = 'Auto-scrape paused'; return; }
+        if (!nextAt) { countdownLabel.textContent = 'Auto-scrape every 7 days'; return; }
+        countdownLabel.textContent = `Next auto-scrape ${formatCountdown(nextAt)}`;
+      };
+      updateCountdown();
+      const countdownTimer = setInterval(updateCountdown, 60_000);
+      // Clear the interval when the page is left so we don't leak timers.
+      const observer = new MutationObserver(() => {
+        if (!container.querySelector('#scheduler-countdown-label')) {
+          clearInterval(countdownTimer);
+          observer.disconnect();
+        }
+      });
+      observer.observe(container, { childList: true, subtree: true });
     }
     const formPanel = container.querySelector('#source-form-panel');
     const form = container.querySelector('#source-form');
@@ -654,6 +794,8 @@ async function renderReview() {
     const detailed = proposals.map((item) => detailById.get(item.id) || item);
     state.proposals = detailed;
 
+    // Only keep proposals whose status is still "pending" — rejected/deferred
+    // proposals must not be re-shown on the next render.
     const pendingSourceRequestsAll = sourceProposals.filter((item) => item.status === 'pending');
     const pendingProposalsAll = detailed.filter((item) => item.status === 'pending');
     const sourceQuery = (state.searches.review_source || '').trim().toLowerCase();
@@ -698,6 +840,7 @@ async function renderReview() {
           <span class="muted">Submitted ${formatDate(proposal.detected_at)}</span>
           <span class="review-actions">
             <button class="action-btn approve" data-source-proposal-action="approve" data-id="${escapeHtml(proposal.id)}" ${accepted ? '' : 'disabled title="A completed VirusTotal ACCEPT result is required."'}>Approve</button>
+            ${!scanning && !accepted && !flagged ? `<button class="action-btn" data-source-proposal-action="scan" data-id="${escapeHtml(proposal.id)}">Retry VirusTotal scan</button>` : ''}
             <button class="action-btn reject" data-source-proposal-action="reject" data-id="${escapeHtml(proposal.id)}">Reject</button>
           </span>
         </div>
@@ -880,7 +1023,7 @@ async function renderReview() {
         if (action === 'reject' && !confirm(`Reject source request "${proposal.payload.name}"?`)) return;
         try {
           await api.post(`/api/source-proposals/${proposal.id}/${action}`);
-          notify(action === 'approve' ? 'Source approved and added to sources.' : 'Source request rejected.');
+          notify(action === 'approve' ? 'Source approved and added to sources.' : action === 'reject' ? 'Source request rejected.' : 'VirusTotal scan restarted.');
           renderReview();
         } catch (error) { notify(error.message, 'error'); }
       });
@@ -1029,8 +1172,8 @@ async function renderKnowledge() {
     const branchLabels = new Map(branches.filter((branch) => branch.branch_id && String(branch.branch_id).trim()).map((branch) => [branch.branch_id, branch.name || branch.branch_id]));
     const branchIds = new Set(branchLabels.keys());
     records.forEach((record) => {
-      if (record.category_id) categoryIds.add(record.category_id);
-      if (record.branch_id && String(record.branch_id).trim()) branchIds.add(record.branch_id);
+      if (record.target_collection !== 'categories' && record.category_id) categoryIds.add(record.category_id);
+      if (record.target_collection !== 'branches' && record.branch_id && String(record.branch_id).trim()) branchIds.add(record.branch_id);
     });
     const categoriesForFilter = [...categoryIds].filter(Boolean).sort((a, b) => String(catTitle.get(a) || a).localeCompare(String(catTitle.get(b) || b)));
     const branchesForFilter = [...branchIds].filter(Boolean).sort((a, b) => String(a).localeCompare(String(b)));
@@ -1085,7 +1228,7 @@ async function renderKnowledge() {
       const shown = ensureVisible('knowledge', items.length, 10);
       if (countEl) countEl.textContent = `${items.length} record${items.length === 1 ? '' : 's'}`;
       items.forEach((item) => {
-        if (item.category_id && !catTitle.has(item.category_id)) catTitle.set(item.category_id, item.category_id);
+        if (item.target_collection !== 'categories' && item.category_id && !catTitle.has(item.category_id)) catTitle.set(item.category_id, item.category_id);
       });
       const rows = items.slice(0, shown).map((item) => {
         const catId = item.category_id;
@@ -1096,9 +1239,9 @@ async function renderKnowledge() {
         <td>${catId ? `<span class="badge category-badge ${categoryClass(catId)}" title="${escapeHtml(catId)}">${escapeHtml(catLabel)}</span>` : '<span class="muted">—</span>'}</td>
         <td>${escapeHtml(item.branch_id || '—')}</td>
         <td><div class="row-actions">
-          ${['categories', 'branches'].includes(item.target_collection) ? '' : `<button class="secondary-btn action-btn" data-version-id="${escapeHtml(item.id)}" data-version-title="${escapeHtml(item.title || item.name || 'Record')}">Version history</button>`}
-          ${['categories', 'branches'].includes(item.target_collection) ? '' : `<button class="action-btn edit-action" data-knowledge-edit="${escapeHtml(item.id)}" title="Edit record" aria-label="Edit record">${icon('edit', 15)}</button>`}
-          ${['categories', 'branches'].includes(item.target_collection) ? '' : `<button class="action-btn delete-action" data-knowledge-delete="${escapeHtml(item.id)}" data-knowledge-title="${escapeHtml(item.title || item.name || 'Record')}" title="Delete record" aria-label="Delete record">${icon('trash', 15)}</button>`}
+          <button class="secondary-btn action-btn" data-version-id="${escapeHtml(item.id)}" data-version-title="${escapeHtml(item.title || item.name || 'Record')}">Version history</button>
+          <button class="action-btn edit-action" data-knowledge-edit="${escapeHtml(item.id)}" title="Edit record" aria-label="Edit record">${icon('edit', 15)}</button>
+          <button class="action-btn delete-action" data-knowledge-delete="${escapeHtml(item.id)}" data-knowledge-title="${escapeHtml(item.title || item.name || 'Record')}" title="Delete record" aria-label="Delete record">${icon('trash', 15)}</button>
         </div></td>
       </tr>`;
       }).join('');
@@ -1119,7 +1262,7 @@ async function renderKnowledge() {
           if (item) showKnowledgeEditor(item);
         });
       });
-  results.querySelectorAll('[data-knowledge-delete]').forEach((button) => {
+      results.querySelectorAll('[data-knowledge-delete]').forEach((button) => {
         button.addEventListener('click', async () => {
           if (!confirm(`Delete "${button.dataset.knowledgeTitle}" from the knowledge database? This cannot be undone.`)) return;
           try {
@@ -1145,21 +1288,67 @@ async function renderKnowledge() {
 /* -------------------------------------------------------------------------- */
 
 document.querySelectorAll('.nav-item').forEach((button) => {
-  button.addEventListener('click', () => showPage(button.dataset.page));
+  button.addEventListener('click', () => showPage(button.dataset.page, true));
 });
 document.getElementById('refresh-button').addEventListener('click', () => {
     // Clear cached lookup data so categories/branches are re-fetched,
-    // then re-render the current page.
+    // then re-render the current page only after an explicit user action.
+    state.pageDataLoaded = true;
     state.knowledgeLookups = null;
     renderPage(state.page);
   });
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.page === 'dashboard') renderDashboard();
+document.addEventListener('click', (event) => {
+  const loadButton = event.target.closest('[data-load-page]');
+  if (loadButton) {
+    state.pageDataLoaded = true;
+    renderPage(loadButton.dataset.loadPage);
+  }
 });
-window.addEventListener('focus', () => {
-  if (state.page === 'dashboard') renderDashboard();
-});
-setInterval(() => {
-  if (document.visibilityState === 'visible' && state.page === 'dashboard') renderDashboard();
-}, 10000);
-showPage('dashboard');
+
+// Login form: validate the entered API key against the backend.
+if (loginForm) {
+  loginForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const input = loginForm.elements.namedItem('api_key');
+    const key = (input && input.value) ? input.value.trim() : '';
+    if (!key) return;
+    const submit = loginForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    submit.textContent = 'Checking…';
+    try {
+      const valid = await validateApiKey(key);
+      if (!valid) {
+        loginError.hidden = false;
+        loginError.textContent = 'Invalid API key. Please try again.';
+        submit.disabled = false;
+        submit.textContent = 'Unlock';
+        return;
+      }
+      sessionApiKey = key;
+      loginError.hidden = true;
+      unlockApp();
+      showPage('dashboard', true);
+    } catch (error) {
+      loginError.hidden = false;
+      loginError.textContent = error.message || 'Failed to validate API key.';
+      submit.disabled = false;
+      submit.textContent = 'Unlock';
+    }
+  });
+}
+
+// Logout button: clear the key and return to the login screen.
+if (logoutButton) {
+  logoutButton.addEventListener('click', () => {
+    lockApp();
+  });
+}
+
+// Bootstrap: if no API key is stored yet, show the login overlay.
+// Otherwise unlock the app and load the dashboard.
+if (!sessionApiKey) {
+  lockApp();
+} else {
+  unlockApp();
+  showPage('dashboard', true);
+}

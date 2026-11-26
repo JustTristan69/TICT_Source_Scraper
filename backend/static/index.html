@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/static/style.css" />
   </head>
   <body>
-    <div class="app-shell">
+    <div class="app-shell" style="display: none;">
       <aside class="sidebar">
         <div class="brand">
           <img class="tict-logo" src="/static/branding/tict-logo.png" alt="Technology Impact Cycle Tool" />
@@ -44,6 +44,26 @@
         <section id="review-page" class="page"></section>
         <section id="knowledge-page" class="page"></section>
       </main>
+    </div>
+
+    <div id="login-overlay" class="login-overlay">
+      <div class="login-card">
+        <div class="login-header">
+          <span class="eyebrow">TICT KNOWLEDGE DATABASE</span>
+          <h2>API Key Required</h2>
+          <p>Enter your API key to unlock the application.</p>
+        </div>
+        <form id="login-form" class="login-form">
+          <label class="login-field">
+            <span>API Key</span>
+            <input type="password" name="api_key" placeholder="tict_live_..." required />
+          </label>
+          <div id="login-error" class="login-error" hidden></div>
+          <div class="login-actions">
+            <button type="submit" class="primary-btn">Unlock</button>
+          </div>
+        </form>
+      </div>
     </div>
 
     <dialog id="scraped-content-dialog" class="content-dialog">

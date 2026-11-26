@@ -1,9 +1,13 @@
-from backend import security_scan
+from backend.scraping import security_scan
 class FakeResponse:
-    def __init__(self, body):
+    def __init__(self, body, status_code=200):
         self.body = body
+        self.status_code = status_code
     def raise_for_status(self):
-        pass
+        if self.status_code >= 400:
+            error = security_scan.requests.HTTPError(f"HTTP {self.status_code}")
+            error.response = self
+            raise error
     def json(self):
         return self.body
 
@@ -49,3 +53,32 @@ def test_virustotal_scan_requires_configured_key(monkeypatch):
     assert result["status"] == "unavailable"
     assert result["verdict"] == "unavailable"
     assert "API key" in result["reasons"][0]
+
+
+def test_virustotal_403_reports_api_stage_and_provider_message(monkeypatch):
+    monkeypatch.setattr(security_scan, "_configured_api_key", lambda _api_key=None: "test-api-key-1234567890")
+    response = FakeResponse({"error": {
+        "code": "ForbiddenError",
+        "message": "You are not allowed to perform the requested operation.",
+    }}, status_code=403)
+    monkeypatch.setattr(security_scan.requests, "post", lambda *_args, **_kwargs: response)
+
+    result = security_scan.scan_source_url({"url": "https://example.com/report"})
+
+    reason = result["reasons"][0]
+    assert result["status"] == "unavailable"
+    assert result["stage"] == "URL submission"
+    assert result["http_status"] == 403
+    assert result["error_code"] == "ForbiddenError"
+    assert "URL submission failed (HTTP 403, ForbiddenError)" in reason
+    assert "You are not allowed to perform the requested operation." in reason
+    assert "does not establish that the account plan is the cause" in reason
+
+def test_virustotal_report_403_identifies_report_endpoint(monkeypatch):
+    monkeypatch.setattr(security_scan, "_configured_api_key", lambda _api_key=None: "test-api-key-1234567890")
+    monkeypatch.setattr(security_scan.requests, "post", lambda *_args, **_kwargs: FakeResponse({"data": {"id": "analysis-1"}}))
+    monkeypatch.setattr(security_scan.requests, "get", lambda *_args, **_kwargs: FakeResponse({"error": {"code": "ForbiddenError", "message": "Forbidden"}}, status_code=403))
+
+    result = security_scan.scan_source_url({"url": "https://example.com/report"})
+
+    assert "analysis status lookup failed (HTTP 403, ForbiddenError)" in result["reasons"][0]
