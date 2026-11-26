@@ -6,11 +6,11 @@ approved content changes (with version snapshots), and bulk approval helpers.
 from typing import Any, Dict, List
 from uuid import uuid4
 try:
-    from .database import get_database, utc_now
-    from .extractor import RECORD_MODELS, TARGET_COLLECTIONS, VersionRecord, validate_tict_record
+    from ..core.database import get_database, utc_now
+    from ..scraping.extractor import RECORD_MODELS, TARGET_COLLECTIONS, VersionRecord, validate_tict_record
 except ImportError:  # pragma: no cover
-    from database import get_database, utc_now
-    from extractor import RECORD_MODELS, TARGET_COLLECTIONS, VersionRecord, validate_tict_record
+    from core.database import get_database, utc_now
+    from scraping.extractor import RECORD_MODELS, TARGET_COLLECTIONS, VersionRecord, validate_tict_record
 # Natural identifier field per TICT collection.
 NATURAL_KEYS = {
     "categories": "category_id",

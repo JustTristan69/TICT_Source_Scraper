@@ -32,7 +32,7 @@ def _configured_api_key(api_key: str | None = None, env_file: str | None = None)
             return None
         return candidate
     configured = usable(api_key) or usable(os.getenv("VIRUSTOTAL_API_KEY"))
-    path = Path(env_file) if env_file else Path(__file__).resolve().parent.parent / ".env"
+    path = Path(env_file) if env_file else Path(__file__).resolve().parent.parent.parent / ".env"
     try:
         env_value = None
         for raw_line in path.read_text(encoding="utf-8-sig").splitlines():
@@ -95,6 +95,7 @@ def scan_source_url(source: Dict[str, Any], api_key: str | None = None) -> Dict[
 
     base_url = "https://www.virustotal.com/api/v3"
     headers = {"accept": "application/json", "x-apikey": key}
+    stage = "URL submission"
     try:
         submission = requests.post(
             f"{base_url}/urls",
@@ -110,6 +111,7 @@ def scan_source_url(source: Dict[str, Any], api_key: str | None = None) -> Dict[
 
         deadline = time.monotonic() + 60
         analysis_attributes = {}
+        stage = "analysis status lookup"
         while time.monotonic() < deadline:
             analysis_response = requests.get(
                 f"{base_url}/analyses/{analysis_id}", headers=headers, timeout=20
@@ -124,6 +126,7 @@ def scan_source_url(source: Dict[str, Any], api_key: str | None = None) -> Dict[
             return _unavailable("VirusTotal analysis is still processing; retry after it completes.")
 
         url_id = base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
+        stage = "URL report lookup"
         report_response = requests.get(
             f"{base_url}/urls/{url_id}", headers=headers, timeout=20
         )
@@ -159,18 +162,40 @@ def scan_source_url(source: Dict[str, Any], api_key: str | None = None) -> Dict[
             "scanned_at": datetime.now(timezone.utc),
         }
     except Exception as exc:
-        # Surface the real reason so the user can act on it (e.g. "API key
-        # not configured", "401 Client Error", "quota exceeded"). Returning
-        # a generic "incomplete result" message hides the actual problem and
-        # leaves the source stuck in pending forever.
-        status = getattr(getattr(exc, "response", None), "status_code", None)
+        # Return the exact request stage and safe provider error details.
+        # Never include request headers, since they contain the API key.
+        response = getattr(exc, "response", None)
+        status = getattr(response, "status_code", None)
+        error_code = ""
+        error_message = ""
+        if response is not None and status is None:
+            status = getattr(response, "status", None)
+        if response is not None:
+            try:
+                error_body = response.json()
+                error = error_body.get("error") or {}
+                error_code = str(error.get("code") or "")
+                error_message = str(error.get("message") or "")
+            except (AttributeError, TypeError, ValueError):
+                pass
+        detail = f"VirusTotal {stage} failed (HTTP {status}" if status else f"VirusTotal {stage} failed"
+        if error_code:
+            detail += f", {error_code}"
+        detail += ")"
+        if error_message:
+            detail += f": {error_message}"
         if status == 401:
-            return _unavailable("VirusTotal rejected the API key (HTTP 401). Check that VIRUSTOTAL_API_KEY in .env is a valid, active key.")
-        if status == 403:
-            return _unavailable("VirusTotal access forbidden (HTTP 403). Your API plan may not include URL scanning.")
-        if status == 429:
-            return _unavailable("VirusTotal rate limit exceeded (HTTP 429). Wait a few minutes before retrying.")
-        return _unavailable(f"VirusTotal scan failed ({type(exc).__name__}): {exc}. Approval is blocked until a scan completes.")
+            detail += ". Check that the configured API key is valid and active."
+        elif status == 403:
+            detail += ". VirusTotal denied this specific API operation; this response alone does not establish that the account plan is the cause."
+        elif status == 429:
+            detail += ". VirusTotal rate limit exceeded; wait before retrying."
+        else:
+            detail += f" ({type(exc).__name__})."
+        detail += " Approval is blocked until a scan completes."
+        result = _unavailable(detail)
+        result.update({"stage": stage, "http_status": status, "error_code": error_code or None})
+        return result
 
 # Backward compatibility for existing imports; this now performs a real URL scan.
 scan_source_metadata = scan_source_url

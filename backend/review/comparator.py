@@ -8,9 +8,9 @@ from difflib import SequenceMatcher
 from typing import Any, Dict, Iterable, Optional
 
 try:
-    from .extractor import content_hash_for_record
+    from ..scraping.extractor import content_hash_for_record
 except ImportError:  # pragma: no cover
-    from extractor import content_hash_for_record
+    from scraping.extractor import content_hash_for_record
 
 
 # Natural identifier field per TICT collection.

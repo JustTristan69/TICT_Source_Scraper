@@ -7,12 +7,15 @@ Responsibilities:
 - Supply a lightweight in-memory database test double used by the test suite.
 """
 
+import hashlib
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 from uuid import uuid4
 
 from pymongo import MongoClient
+
+KEY_PREFIX = "tict_live_"
 
 
 #: All MongoDB collections used by the application.
@@ -26,6 +29,7 @@ COLLECTIONS = (
     "change_proposals",
     "versions",
     "scraping_runs",
+    "apiKeys",
 )
 
 
@@ -39,7 +43,7 @@ def _load_env_file() -> None:
 
     Existing environment variables are not overridden.
     """
-    root = os.path.dirname(os.path.dirname(__file__))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
     env_path = os.path.join(root, ".env")
     if not os.path.isfile(env_path):
         return
@@ -131,6 +135,13 @@ def initialize_database() -> None:
     for collection_name, keys in indexes.items():
         for key in keys:
             db[collection_name].create_index([key])
+    # Migrate the non-unique key_hash_1 index created by earlier builds,
+    # retaining all API key records while enforcing uniqueness going forward.
+    existing_indexes = db["apiKeys"].index_information()
+    existing_hash_index = existing_indexes.get("key_hash_1")
+    if existing_hash_index and existing_hash_index.get("unique") is not True:
+        db["apiKeys"].drop_index("key_hash_1")
+    db["apiKeys"].create_index([("key_hash", 1)], unique=True, name="api_key_hash_unique")
     try:
         db["sources"].create_index([("url", 1)], unique=True, sparse=True)
     except Exception:
@@ -147,6 +158,29 @@ def initialize_database() -> None:
             sparse=True,
             name=f"{field}_unique",
         )
+    # Seed an API key from the API_KEY environment variable into the apiKeys
+    # collection so it can be used immediately with Authorization: Bearer <key>.
+    # If a record with the same key hash already exists, nothing is inserted.
+    _seed_api_key_from_env(db)
+
+
+def _seed_api_key_from_env(db: Any) -> None:
+    """Insert the API_KEY from the environment into apiKeys if not already present."""
+    raw_key = os.getenv("API_KEY", "").strip()
+    if not raw_key or not raw_key.startswith(KEY_PREFIX):
+        return
+    digest = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+    existing = db["apiKeys"].find_one({"key_hash": digest})
+    if existing:
+        return
+    db["apiKeys"].insert_one({
+        "name": "env",
+        "key_hash": digest,
+        "key_prefix": raw_key[:16],
+        "active": True,
+        "created_at": datetime.now(timezone.utc),
+        "source": "env",
+    })
 
 
 class MemoryCollection:
@@ -243,6 +277,14 @@ class MemoryCollection:
 
     def create_index(self, *args, **kwargs):
         """No-op for index creation in the in-memory double."""
+        return None
+
+    def index_information(self):
+        """Return empty index metadata for the in-memory test double."""
+        return {}
+
+    def drop_index(self, _name):
+        """No-op index removal for the in-memory test double."""
         return None
 
 
