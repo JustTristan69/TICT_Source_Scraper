@@ -5,6 +5,13 @@ from backend.core import database
 from backend import main
 from backend.core.database import MemoryDatabase
 from backend.auth.api_keys import create_api_key
+@pytest.fixture(autouse=True)
+def set_api_key_encryption_key(monkeypatch):
+    monkeypatch.setenv(
+        "API_KEY_ENCRYPTION_KEY",
+        "YmXHJx1lOa7PN7W8RioKl3C6vW5Z7DBdcKmhWzaFgQw=",
+    )
+
 @pytest.fixture
 def test_db(monkeypatch):
     db = MemoryDatabase()
