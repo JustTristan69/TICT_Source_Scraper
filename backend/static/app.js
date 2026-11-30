@@ -19,6 +19,7 @@ const state = {
   knowledgeLoadToken: 0,
 };
 const allowedCollections = ['categories', 'branches', 'courses', 'coursesSections', 'sources'];
+const hiddenApiKeyMask = '•'.repeat(64);
 const knowledgeCollectionLabels = { categories: 'Categories', branches: 'Branches', courses: 'Courses', coursesSections: 'Sections', sources: 'Sources' };
 const categoryPalette = ['cat-teal', 'cat-indigo', 'cat-amber', 'cat-rose', 'cat-cyan', 'cat-emerald', 'cat-violet', 'cat-orange'];
 
@@ -79,12 +80,18 @@ const iconShapes = {
   conflict: '<path d="M12 3 2.8 20h18.4z"/><path d="M12 9v4M12 17h.01"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
   view: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  eyeOff: '<path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a15.7 15.7 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4-.8"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>',
   text: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
   play: '<path d="m8 5 11 7-11 7z"/>',
   edit: '<path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/>',
   toggle: '<path d="M8 5H6a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h2M16 5h2a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-2"/><circle cx="9" cy="12" r="3"/><circle cx="15" cy="12" r="3"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3"/>',
+  lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/>',
+  search: '<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/>',
+  key: '<circle cx="8" cy="15" r="3"/><path d="m10.1 12.9 8.4-8.4 2 2-2 2 1.5 1.5-2.2 2.2-1.5-1.5-4.2 4.2"/>',
+  download: '<path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M5 17v3h14v-3"/>',
 };
 
 function icon(name, size = 20) {
@@ -205,7 +212,7 @@ const api = {
 /* -------------------------------------------------------------------------- */
 
 const pageMap = Object.fromEntries(
-  ['dashboard', 'sources', 'history', 'review', 'knowledge']
+  ['dashboard', 'sources', 'history', 'review', 'knowledge', 'api-keys']
     .map((key) => [key, document.getElementById(`${key}-page`)]),
 );
 
@@ -309,12 +316,12 @@ function showPage(name, loadData = true) {
   pageMap[name].classList.add('active');
   document.getElementById('page-title').textContent = {
     dashboard: 'Dashboard', sources: 'Sources', history: 'Scraping History',
-    review: 'Review Center', knowledge: 'Knowledge Database',
+    review: 'Review Center', knowledge: 'Knowledge Database', 'api-keys': 'API Keys',
   }[name];
   if (loadData) {
     renderPage(name);
   } else {
-    const labels = { dashboard: 'dashboard', sources: 'sources', history: 'scraping history', review: 'review center', knowledge: 'knowledge database' };
+    const labels = { dashboard: 'dashboard', sources: 'sources', history: 'scraping history', review: 'review center', knowledge: 'knowledge database', 'api-keys': 'API keys' };
     pageMap[name].innerHTML = `<div class="panel"><p>${escapeHtml(labels[name] || 'page')} data has not been requested yet.</p><button class="primary-btn" type="button" data-load-page="${escapeHtml(name)}">Load ${escapeHtml(labels[name] || 'page')} data</button></div>`;
   }
 }
@@ -355,11 +362,173 @@ function renderPage(name) {
   if (name === 'history') renderHistory();
   if (name === 'review') renderReview();
   if (name === 'knowledge') renderKnowledge();
+  if (name === 'api-keys') renderApiKeys();
 }
 
 /* -------------------------------------------------------------------------- */
 /* Page renderers                                                             */
 /* -------------------------------------------------------------------------- */
+
+async function renderApiKeys(newlyCreatedKey = '', searchQuery = '') {
+  const container = pageMap['api-keys'];
+  container.innerHTML = '<div class="panel">Loading API keys…</div>';
+  try {
+    const data = await api.get('/api/api-keys');
+    const keys = data.api_keys || [];
+    const filteredKeys = keys;
+    container.innerHTML = `
+      <section class="panel api-keys-intro">
+        <div class="panel-heading"><div><h3>Manage API keys</h3><p>Create keys for integrations and revoke keys that should no longer have access. Secret values are only shown once.</p></div><span class="source-count">${keys.filter((key) => key.active && !key.expired).length} active</span></div>
+      </section>
+      <section class="panel api-key-create-panel">
+        <div class="api-key-create-heading"><span class="api-key-step">${icon('key', 18)}</span><div><h3>Create a new key</h3><p>Give the key a name to remember what uses it. You can copy it once after it is created.</p></div></div>
+        <form id="api-key-create-form" class="api-key-create-form">
+          <label class="login-field"><span>Key name</span><input name="name" maxlength="100" placeholder="e.g. Website integration" value="${escapeHtml(searchQuery.startsWith('new:') ? searchQuery.slice(4) : '')}" required /></label>
+          <button class="primary-btn" type="submit">${icon('lock', 16)} Generate secure key</button>
+        </form>
+        <div id="new-api-key" class="new-api-key-result" ${newlyCreatedKey ? '' : 'hidden'}>${newlyCreatedKey ? `<strong>New key created. Reveal it to verify, then copy and store it safely.</strong><div class="api-key-copy-row"><input class="api-key-secret-input" id="created-api-key-value" type="password" value="${hiddenApiKeyMask}" readonly data-visible="false" aria-label="Hidden newly created API key" /><button class="api-key-icon-btn" type="button" id="reveal-created-api-key" aria-label="Show API key" title="Show API key">${icon('view', 17)}</button><button class="secondary-btn" type="button" id="copy-api-key">Copy key</button></div>` : ''}</div>
+      </section>
+      <section class="panel api-key-list-panel">
+        <div class="panel-heading"><div><h3>Existing keys</h3></div></div>
+        <label class="api-key-search"><span class="sr-only">Search API keys</span><span class="api-key-search-icon">${icon('search', 18)}</span><input id="api-key-search" type="search" placeholder="Search by name, key ID, or status…" value="${escapeHtml(searchQuery.startsWith('new:') ? '' : searchQuery)}" autocomplete="off" /></label>
+        ${filteredKeys.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>API key</th><th>Status</th><th>Created</th><th>Expires</th><th>Actions</th></tr></thead><tbody>${filteredKeys.map((key) => {
+          const status = key.expired ? 'Expired' : key.active ? 'Active' : 'Revoked';
+          const enabled = key.active && !key.expired;
+          const name = `${escapeHtml(key.name)}${key.legacy ? ' <small>(legacy key)</small>' : ''}`;
+          const searchText = `${key.name} ${key.id} ${key.legacy ? 'legacy' : ''} ${status}`.toLocaleLowerCase();
+          const secretCell = key.revealable
+            ? `<div class="api-key-secret-cell"><input class="api-key-secret-input" type="password" value="${hiddenApiKeyMask}" readonly data-key-value="${escapeHtml(key.id)}" data-visible="false" aria-label="Hidden API key" /><button class="api-key-icon-btn" type="button" data-reveal-key="${escapeHtml(key.id)}" aria-label="Show API key" title="Show API key">${icon('view', 17)}</button><button class="api-key-icon-btn" type="button" data-copy-key="${escapeHtml(key.id)}" aria-label="Copy API key" title="Copy API key">${icon('copy', 17)}</button></div>`
+            : `<span class="muted" title="This key was created before encrypted recovery was enabled.">${key.active ? 'Unavailable (create a replacement key)' : 'Unavailable (legacy key)'}</span>`;
+          return `<tr data-api-key-row data-search="${escapeHtml(searchText)}"><td><strong>${name}</strong></td><td>${secretCell}</td><td><span class="source-status ${enabled ? 'is-enabled' : 'is-disabled'}"><span></span>${status}</span></td><td>${formatDate(key.created_at)}</td><td>${key.expires_at ? formatDate(key.expires_at) : 'Never'}</td><td>${enabled ? `<button class="action-btn delete-action" type="button" data-revoke-key="${escapeHtml(key.id)}">Revoke</button>` : '—'}</td></tr>`;
+        }).join('')}</tbody></table></div><p class="api-key-empty" id="api-key-no-results" hidden>No API keys match your search. Try a different name, ID, or status.</p>` : '<p class="api-key-empty">No API keys yet. Create your first key above.</p>'}
+        <p class="api-key-result-count" id="api-key-result-count">Showing ${filteredKeys.length} of ${keys.length} keys</p>
+      </section>`;
+
+    const searchInput = container.querySelector('#api-key-search');
+    searchInput.addEventListener('input', () => {
+      const query = searchInput.value.trim().toLocaleLowerCase();
+      const rows = [...container.querySelectorAll('[data-api-key-row]')];
+      let visibleCount = 0;
+      rows.forEach((row) => {
+        const matches = row.dataset.search.includes(query);
+        row.hidden = !matches;
+        if (matches) visibleCount += 1;
+      });
+      const resultCount = container.querySelector('#api-key-result-count');
+      const noResults = container.querySelector('#api-key-no-results');
+      if (resultCount) resultCount.textContent = `Showing ${visibleCount} of ${keys.length} keys`;
+      if (noResults) noResults.hidden = visibleCount > 0;
+    });
+
+    if (newlyCreatedKey) {
+      const createdValue = container.querySelector('#created-api-key-value');
+      const createdReveal = container.querySelector('#reveal-created-api-key');
+      createdReveal.addEventListener('click', () => {
+        const visible = createdValue.dataset.visible !== 'true';
+        createdValue.value = visible ? newlyCreatedKey : hiddenApiKeyMask;
+        createdValue.type = visible ? 'text' : 'password';
+        createdValue.dataset.visible = String(visible);
+        createdReveal.innerHTML = icon(visible ? 'eyeOff' : 'view', 17);
+        createdReveal.setAttribute('aria-label', visible ? 'Hide API key' : 'Show API key');
+        createdReveal.title = visible ? 'Hide API key' : 'Show API key';
+      });
+      container.querySelector('#copy-api-key').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(newlyCreatedKey);
+          notify('API key copied to clipboard. Store it somewhere safe; it cannot be recovered later if lost.');
+        } catch {
+          notify('Clipboard access unavailable. Reveal the key and copy it manually.', 'error');
+        }
+      });
+    }
+
+    const form = container.querySelector('#api-key-create-form');
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        const name = form.elements.name.value.trim();
+        if (!name) {
+          form.elements.name.focus();
+          notify('Enter a name for this key first.', 'error');
+          submit.disabled = false;
+          return;
+        }
+        const result = await api.post('/api/api-keys', { name });
+        await renderApiKeys(result.api_key, 'new:');
+        notify('Secure API key created. Copy and save it now.');
+      } catch (error) {
+        notify(error.message, 'error');
+        submit.disabled = false;
+      }
+    });
+
+    container.querySelectorAll('[data-reveal-key]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const keyId = button.dataset.revealKey;
+        const keyValue = container.querySelector(`[data-key-value="${CSS.escape(keyId)}"]`);
+        if (!keyValue) return;
+        if (keyValue.dataset.visible === 'true') {
+          keyValue.value = hiddenApiKeyMask;
+          keyValue.type = 'password';
+          keyValue.dataset.visible = 'false';
+          button.innerHTML = icon('view', 17);
+          button.setAttribute('aria-label', 'Show API key');
+          button.title = 'Show API key';
+          return;
+        }
+        button.disabled = true;
+        try {
+          const result = await api.post(`/api/api-keys/${encodeURIComponent(keyId)}/reveal`);
+          keyValue.value = result.api_key;
+          keyValue.type = 'text';
+          keyValue.dataset.visible = 'true';
+          button.innerHTML = icon('eyeOff', 17);
+          button.setAttribute('aria-label', 'Hide API key');
+          button.title = 'Hide API key';
+        } catch (error) {
+          notify(error.message, 'error');
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-copy-key]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const result = await api.post(`/api/api-keys/${encodeURIComponent(button.dataset.copyKey)}/reveal`);
+          await navigator.clipboard.writeText(result.api_key);
+          notify('API key copied to clipboard.');
+        } catch (error) {
+          notify(error.message || 'Could not copy the API key. Check clipboard permissions.', 'error');
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-revoke-key]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const key = keys.find((item) => item.id === button.dataset.revokeKey);
+        if (!key || !window.confirm(`Revoke the API key “${key.name}”? Requests using it will stop working immediately.`)) return;
+        button.disabled = true;
+        try {
+          await api.delete(`/api/api-keys/${encodeURIComponent(key.id)}`);
+          notify('API key revoked.');
+          renderApiKeys('', searchQuery);
+        } catch (error) {
+          notify(error.message, 'error');
+          button.disabled = false;
+        }
+      });
+    });
+  } catch (error) {
+    container.innerHTML = `<div class="panel"><h3>Could not load API keys</h3><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
 
 async function renderDashboard() {
   const container = pageMap.dashboard;
@@ -367,9 +536,13 @@ async function renderDashboard() {
   state.dashboardRefreshToken = refreshToken;
   if (container.dataset.dashboardRendered !== 'true') container.innerHTML = '<div class="panel">Loading dashboard…</div>';
   try {
-    const stats = await api.get('/api/dashboard/stats');
+    const [stats, logData] = await Promise.all([
+      api.get('/api/dashboard/stats'),
+      api.get('/api/logs?limit=100'),
+    ]);
     if (state.dashboardRefreshToken !== refreshToken || state.page !== 'dashboard') return;
     const counts = stats.collections;
+    const logs = logData.logs || [];
     const totalKnowledge = Object.values(counts).reduce((total, count) => total + count, 0) + (stats.sources || 0);
     const vtStatus = stats.virustotal || { configured: false, message: 'VirusTotal configuration status unavailable.' };
     container.innerHTML = `
@@ -415,7 +588,11 @@ async function renderDashboard() {
         <article class="panel summary-panel"><span class="summary-icon">${icon('pending')}</span>
           <div><h3>Latest scrape</h3><p>${stats.last_scraping_execution ? formatDate(stats.last_scraping_execution.started_at) : 'No runs yet'}</p></div>
         </article>
-      </div>`;
+      </div>
+      <section class="panel dashboard-logs-panel">
+        <div class="panel-heading"><div><h3>Application logs</h3><p>Recent API requests and errors · newest 100 entries</p></div><span class="source-count">${logs.length} entries</span></div>
+        <pre class="dashboard-log-list">${logs.length ? logs.map((entry) => escapeHtml(entry.line)).join('\n') : 'No logs recorded yet.'}</pre>
+      </section>`;
     container.dataset.dashboardRendered = 'true';
   } catch (error) {
     if (state.dashboardRefreshToken === refreshToken) container.innerHTML = `<div class="panel">${escapeHtml(error.message)}</div>`;
@@ -1184,13 +1361,16 @@ async function renderKnowledge() {
       collection: allowedCollections.includes(previousFilters.collection) ? previousFilters.collection : '',
     };
     container.innerHTML = `<div class="panel knowledge-panel">
-      <div class="panel-heading">
+      <div class="panel-heading knowledge-page-heading">
         <div>
           <span class="eyebrow">KNOWLEDGE DATABASE</span>
           <h3>Approved records</h3>
           <p>Browse and search approved TICT knowledge items.</p>
         </div>
-        <span class="source-count" id="knowledge-count">Loading…</span>
+        <div class="knowledge-heading-actions">
+          <span class="source-count" id="knowledge-count">Loading…</span>
+          <button id="knowledge-export-button" class="secondary-btn" type="button">${icon('download', 17)} Export ZIP</button>
+        </div>
       </div>
       <div class="knowledge-filters grid two-columns">
         <label>Search<input id="knowledge-search" type="search" placeholder="Search TICT records" value="${escapeHtml(state.searches.knowledge || '')}" /></label>
@@ -1202,6 +1382,40 @@ async function renderKnowledge() {
     </div>`;
     const results = container.querySelector('#knowledge-results');
     const countEl = container.querySelector('#knowledge-count');
+    container.querySelector('#knowledge-export-button').addEventListener('click', async (event) => {
+      const exportButton = event.currentTarget;
+      const apiKey = window.prompt('For security, enter your API key again to export all knowledge and source documents:');
+      if (!apiKey || !apiKey.trim()) return;
+      exportButton.disabled = true;
+      exportButton.innerHTML = `${icon('download', 17)} Preparing ZIP…`;
+      try {
+        const response = await fetch('/api/knowledge/export', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey.trim()}` },
+        });
+        if (!response.ok) {
+          const errorBody = await response.json().catch(() => ({}));
+          throw new Error(formatError(errorBody.detail) || `Export failed (${response.status}).`);
+        }
+        const blob = await response.blob();
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'knowledge-database.zip';
+        const downloadUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = downloadUrl;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+        notify('Knowledge ZIP export downloaded.');
+      } catch (error) {
+        notify(error.message, 'error');
+      } finally {
+        exportButton.disabled = false;
+        exportButton.innerHTML = `${icon('download', 17)} Export ZIP`;
+      }
+    });
     const load = async () => {
       const requestToken = ++state.knowledgeLoadToken;
       const query = new URLSearchParams();
@@ -1295,7 +1509,8 @@ document.getElementById('refresh-button').addEventListener('click', () => {
     // then re-render the current page only after an explicit user action.
     state.pageDataLoaded = true;
     state.knowledgeLookups = null;
-    renderPage(state.page);
+    if (state.page === 'api-keys') renderApiKeys();
+    else renderPage(state.page);
   });
 document.addEventListener('click', (event) => {
   const loadButton = event.target.closest('[data-load-page]');

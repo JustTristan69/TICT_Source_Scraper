@@ -126,7 +126,7 @@ The extractor is **universal**: it works without manual CSS selectors by detecti
 - **Configuration:**
   - `MONGODB_URI` (default: `mongodb://localhost:27017`)
   - `MONGODB_DATABASE` (default: `tict_poc`)
-  - API keys are stored in the MongoDB `apiKeys` collection as SHA-256 hashes; raw keys are shown once at creation and never stored. Send each request with `Authorization: Bearer <api-key>`. Create/revoke keys using the `backend.api_keys` CLI.
+  - Newly created API keys are 256-bit random, prefix-free tokens. MongoDB stores a one-way SHA-256 hash for verification and a Fernet-encrypted copy for the dashboard's explicit reveal action. Set `API_KEY_ENCRYPTION_KEY` to a securely backed-up Fernet key; do not lose or expose it, because losing it makes stored keys unreable. Existing `tict_live_` keys remain valid for migration. Send requests with `Authorization: Bearer <api-key>` and use the dashboard or `backend.api_keys` CLI to manage keys.
   - `SCRAPE_INTERVAL_SECONDS` (default: `604800`, or 7 days) controls the repeat interval per source.
   - `SCRAPE_SPREAD_SECONDS` (default: `900`, or 15 minutes) controls how far apart a batch of due sources is started. Scheduled scraping is sequential (one source at a time) to avoid overloading the system; set this to `0` to disable the spread delay.
 - `main.py` creates the FastAPI app with a lifespan hook that calls `initialize_database()`:
@@ -304,6 +304,8 @@ Example configuration:
 MONGODB_URI=mongodb://localhost:27017
 MONGODB_DATABASE=tict_poc
 VIRUSTOTAL_API_KEY=your_virustotal_api_key
+# Generate once with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+API_KEY_ENCRYPTION_KEY=your_generated_fernet_key
 ```
 
 Create an application API key after MongoDB is running:
@@ -312,7 +314,7 @@ Create an application API key after MongoDB is running:
 python -m backend.api_keys create --name "My integration"
 ```
 
-Copy the generated key immediately; it is only printed once and cannot be retrieved from the database. Send it with every API request as `Authorization: Bearer <generated-key>`. List metadata with `python -m backend.api_keys list`, and revoke a key with `python -m backend.api_keys revoke <record-id>`. Keep the key private and use HTTPS when the service is exposed beyond localhost.
+Generated keys contain 256 bits of cryptographically secure random data and have no type prefix. The authenticated dashboard can reveal or copy active keys after explicitly requesting them; access requires a valid API key. MongoDB contains an encrypted key plus its one-way lookup hash. Preserve the `API_KEY_ENCRYPTION_KEY` securely in backups: without it, stored keys cannot be decrypted. Send keys with every API request as `Authorization: Bearer <generated-key>`. List metadata with `python -m backend.api_keys list`, and revoke a key with `python -m backend.api_keys revoke <record-id>`. Keep keys and the encryption key private and use HTTPS when the service is exposed beyond localhost. Existing `tict_live_` keys continue to work, but old keys created before encryption was enabled must be rotated to show/recover them.
 
 All API requests (including the legacy `/api` routes) require `Authorization: Bearer <key>`. The key is a shared secret, not individual user accounts or role-based access; use HTTPS when exposed beyond localhost. The root UI and static files remain public, but UI data calls require the key. Source review uses the VirusTotal public API. Configure its separate `VIRUSTOTAL_API_KEY` to enable scans; source URLs are submitted to VirusTotal. If the scan is unavailable (missing key, API quota, network/API error, or incomplete result), the request remains pending and cannot be approved until resubmitted after a successful scan.
 

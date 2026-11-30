@@ -26,6 +26,7 @@ COLLECTIONS = (
     "branches",
     "courses",
     "coursesSections",
+    "questions",
     "change_proposals",
     "versions",
     "scraping_runs",
@@ -90,6 +91,11 @@ def initialize_database() -> None:
 
     Safe to call repeatedly (idempotent index creation; tolerant schema update).
     """
+    try:
+        from ..auth.api_keys import validate_encryption_configuration
+    except ImportError:  # pragma: no cover - direct-module startup
+        from auth.api_keys import validate_encryption_configuration
+    validate_encryption_configuration()
     db = get_database()
     # Sources added with only a name and URL rely on automatic record-type
     # detection, so target_collection may be null. Older databases were
@@ -166,17 +172,26 @@ def initialize_database() -> None:
 
 def _seed_api_key_from_env(db: Any) -> None:
     """Insert the API_KEY from the environment into apiKeys if not already present."""
+    try:
+        from ..auth.api_keys import encrypt_api_key, hash_api_key, is_supported_api_key
+    except ImportError:  # pragma: no cover - direct-module startup
+        from auth.api_keys import encrypt_api_key, hash_api_key, is_supported_api_key
     raw_key = os.getenv("API_KEY", "").strip()
-    if not raw_key or not raw_key.startswith(KEY_PREFIX):
+    if not is_supported_api_key(raw_key):
         return
-    digest = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+    digest = hash_api_key(raw_key)
     existing = db["apiKeys"].find_one({"key_hash": digest})
     if existing:
+        if "encrypted_key" not in existing:
+            db["apiKeys"].update_one(
+                {"_id": existing["_id"]},
+                {"$set": {"encrypted_key": encrypt_api_key(raw_key)}},
+            )
         return
     db["apiKeys"].insert_one({
         "name": "env",
         "key_hash": digest,
-        "key_prefix": raw_key[:16],
+        "encrypted_key": encrypt_api_key(raw_key),
         "active": True,
         "created_at": datetime.now(timezone.utc),
         "source": "env",

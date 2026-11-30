@@ -1,29 +1,70 @@
 # Secure API-key generation, hashing, verification, and administrative CLI.
 import argparse
-from datetime import datetime, timezone
 import hashlib
+import os
+import re
 import secrets
+from datetime import datetime, timezone
 from typing import Any
+from cryptography.fernet import Fernet, InvalidToken
 try:
     from ..core.database import get_database
 except ImportError:  # pragma: no cover - direct module execution
     from core.database import get_database
-KEY_PREFIX = "tict_live_"
+LEGACY_KEY_PREFIX = "tict_live_"
+NEW_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 def generate_api_key() -> str:
-    # Return a high-entropy API key; callers must display it only once.
-    return KEY_PREFIX + secrets.token_urlsafe(32)
+    # A 256-bit cryptographically secure random token, encoded as 64 hex characters.
+    return secrets.token_hex(32)
+
+
+def is_supported_api_key(key: str) -> bool:
+    # Accept new prefix-free keys and existing prefixed keys during migration.
+    if not isinstance(key, str):
+        return False
+    if NEW_KEY_PATTERN.fullmatch(key):
+        return True
+    legacy_secret = key.removeprefix(LEGACY_KEY_PREFIX) if key.startswith(LEGACY_KEY_PREFIX) else ""
+    return len(legacy_secret) >= 43 and re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", legacy_secret) is not None
 
 
 def hash_api_key(key: str) -> str:
-    # Hash a high-entropy API key for storage (raw keys are never persisted).
+    # Hash a high-entropy API key for indexed lookups and constant-time verification.
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
+def _fernet(secret: str | None = None) -> Fernet:
+    configured_secret = secret or os.getenv("API_KEY_ENCRYPTION_KEY", "").strip()
+    if not configured_secret:
+        raise ValueError(
+            "API_KEY_ENCRYPTION_KEY is required to encrypt or reveal API keys. "
+            "Generate one with Fernet.generate_key() and store it in the environment."
+        )
+    try:
+        return Fernet(configured_secret.encode("ascii"))
+    except (ValueError, UnicodeEncodeError) as exc:
+        raise ValueError("API_KEY_ENCRYPTION_KEY must be a valid Fernet key.") from exc
+
+def validate_encryption_configuration() -> None:
+    # Fail fast rather than silently storing any key without recoverable encryption.
+    _fernet()
+
+def encrypt_api_key(key: str) -> str:
+    # Authenticated encryption enables explicit reveal while protecting database dumps.
+    return _fernet().encrypt(key.encode("utf-8")).decode("ascii")
+
+
+def decrypt_api_key(token: str) -> str:
+    try:
+        return _fernet().decrypt(token.encode("ascii")).decode("utf-8")
+    except (InvalidToken, UnicodeEncodeError, UnicodeDecodeError) as exc:
+        raise ValueError("API key could not be decrypted; check the encryption key configuration.") from exc
+
 def verify_api_key(db: Any, key: str) -> bool:
     # Return whether a presented raw key matches an active, non-expired record.
-    if not key or not key.startswith(KEY_PREFIX):
+    if not is_supported_api_key(key):
         return False
     digest = hash_api_key(key)
     record = db["apiKeys"].find_one({"key_hash": digest})
@@ -47,10 +88,11 @@ def create_api_key(db: Any, name: str) -> str:
     if not normalized_name:
         raise ValueError("A non-empty key name is required.")
     raw_key = generate_api_key()
+    ciphertext = encrypt_api_key(raw_key)
     db["apiKeys"].insert_one({
         "name": normalized_name,
         "key_hash": hash_api_key(raw_key),
-        "key_prefix": raw_key[:16],
+        "encrypted_key": ciphertext,
         "active": True,
         "created_at": datetime.now(timezone.utc),
     })
@@ -74,7 +116,7 @@ def _main() -> None:
     elif args.command == "list":
         for item in db["apiKeys"].find():
             created = item.get("created_at", "unknown")
-            print(f"{item.get('_id')}  {item.get('name')}  {item.get('key_prefix')}…  active={item.get('active', True)}  created={created}")
+            print(f"{item.get('_id')}  {item.get('name')}  SHA-256 hash stored  active={item.get('active', True)}  created={created}")
     elif args.command == "revoke":
         result = db["apiKeys"].update_one(
             {"_id": args.key_id, "active": True},

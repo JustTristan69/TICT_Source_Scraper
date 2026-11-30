@@ -8,13 +8,19 @@ Provides versioned REST endpoints (/api/v1, with legacy /api compatibility) for:
 - dashboard statistics and UI/static asset serving.
 """
 import os
+import logging
+import time
+import io
+import json
+import re
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 from uuid import uuid4
-from fastapi import APIRouter, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from threading import Lock, Thread
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -30,6 +36,8 @@ try:
         _save_snapshot,
     )
     from .core.cache import cache_get, cache_invalidate, cache_set
+    from .core.logging_config import configure_logging, read_recent_logs
+    from .auth.api_keys import create_api_key, decrypt_api_key, encrypt_api_key, hash_api_key, verify_api_key
     from .review.comparator import compare_tict_record
     from .core.database import get_database, initialize_database, utc_now
     from .scraping.extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
@@ -47,6 +55,8 @@ except ImportError:  # pragma: no cover
         _save_snapshot,
     )
     from core.cache import cache_get, cache_invalidate, cache_set
+    from core.logging_config import configure_logging, read_recent_logs
+    from auth.api_keys import create_api_key, decrypt_api_key, encrypt_api_key, hash_api_key, verify_api_key
     from review.comparator import compare_tict_record
     from core.database import get_database, initialize_database, utc_now
     from scraping.extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
@@ -57,17 +67,22 @@ BASE_DIR = os.path.dirname(__file__)
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 API_V1_PREFIX = "/api/v1"
 OPENAPI_TAGS = [
-    {"name": "Health", "description": "Service status and web UI entrypoint."},
-    {"name": "Dashboard", "description": "Aggregate metrics for sources, scraping, and review queues."},
-    {"name": "Sources", "description": "Manage approved scraping sources and run scrape/test/preview actions."},
-    {"name": "Source Proposals", "description": "Review and approve/reject newly submitted source requests."},
-    {"name": "Scraping Runs", "description": "Inspect scraping execution history and stored payloads."},
+    {"name": "Health", "description": "Service status and health checks."},
+    {"name": "Dashboard Statistics", "description": "Aggregate counts and latest activity shown on the dashboard."},
+    {"name": "API Keys", "description": "Create, list, reveal, and revoke API credentials."},
+    {"name": "Application Logs", "description": "Read recent application and API request logs."},
+    {"name": "Sources", "description": "Manage approved source configurations, test extraction, and preview content."},
+    {"name": "Source Proposals", "description": "Review, scan, approve, and reject submitted source requests."},
+    {"name": "Scraping", "description": "Start scrapes and control the automatic scraping scheduler."},
+    {"name": "Scraping Runs", "description": "Inspect stored scraping runs and the latest result for a source."},
     {"name": "Change Proposals", "description": "Review, approve, reject, defer, and bulk-apply scraped content changes."},
-    {"name": "Knowledge", "description": "Browse approved knowledge records and version history."},
+    {"name": "Knowledge", "description": "Browse, update, export, and manage approved knowledge records."},
 ]
 @asynccontextmanager
 async def lifespan(_app):
     """Initialize database resources on application startup."""
+    configure_logging()
+    logging.getLogger("tict").info("Application startup")
     initialize_database()
     # Start the background scheduler that re-scrapes enabled sources on a
     # configurable interval and spreads each due batch over SCRAPE_SPREAD_SECONDS.
@@ -99,6 +114,27 @@ app = FastAPI(
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 router = APIRouter()
 
+@app.middleware("http")
+async def log_api_requests(request, call_next):
+    # Record API requests, response statuses, durations, and uncaught errors.
+    if not request.url.path.startswith("/api/"):
+        return await call_next(request)
+    logger = logging.getLogger("tict")
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception("API request failed: %s %s", request.method, request.url.path)
+        raise
+    duration_ms = (time.perf_counter() - started) * 1000
+    message = "API request: %s %s -> %s (%.1f ms)"
+    if response.status_code >= 500:
+        logger.error(message, request.method, request.url.path, response.status_code, duration_ms)
+    elif response.status_code >= 400:
+        logger.warning(message, request.method, request.url.path, response.status_code, duration_ms)
+    else:
+        logger.info(message, request.method, request.url.path, response.status_code, duration_ms)
+    return response
 @app.middleware("http")
 async def require_api_key(request, call_next):
     # Require a configured API key for both versioned and legacy API routes.
@@ -174,6 +210,10 @@ class SourcePayload(BaseModel):
         if is_private_or_local_destination(value):
             raise ValueError("Local and private network URLs are not allowed.")
         return value
+class ApiKeyCreatePayload(BaseModel):
+    # Request body for creating a named API key."
+    name: str = Field(..., min_length=1, max_length=100)
+
 class BulkApprovalRequest(BaseModel):
     """Request model for bulk approval actions requiring explicit confirmation."""
     confirmed: bool = Field(False, description="Must be true to execute the bulk operation.")
@@ -432,7 +472,7 @@ def preview_source(source_id: str):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not preview source: {exc}") from exc
-@router.get("/sources/{source_id}/latest-scrape", tags=["Sources", "Scraping Runs"], summary="Get latest stored scrape")
+@router.get("/sources/{source_id}/latest-scrape", tags=["Scraping Runs"], summary="Get latest stored scrape")
 def get_latest_source_scrape(source_id: str):
     """Return the most recent stored scraped payload for a source."""
     db = get_database()
@@ -770,7 +810,7 @@ def reject_source_proposal(proposal_id: str):
 # ---------------------------------------------------------------------------
 # Routes: Scraping and runs
 # ---------------------------------------------------------------------------
-@router.post("/sources/{source_id}/scrape", tags=["Sources", "Scraping Runs", "Change Proposals"], summary="Scrape a source and create proposals")
+@router.post("/sources/{source_id}/scrape", tags=["Scraping"], summary="Scrape a source and create proposals")
 def scrape_source_endpoint(source_id: str):
     """Run scraping for an approved source, store the run/payload, and generate pending content proposals."""
     cache_invalidate()
@@ -1150,6 +1190,151 @@ def list_knowledge(
     result = records[start : start + limit]
     cache_set("/knowledge", params, result)
     return result
+@router.post("/knowledge/export", tags=["Knowledge"], summary="Export knowledge database as ZIP")
+def export_knowledge_database(request: Request):
+    # Re-authenticate with a key different from the UI session key before exposing bulk data.
+    authorization = request.headers.get("authorization", "")
+    scheme, _, supplied_key = authorization.partition(" ")
+    supplied_key = supplied_key.strip()
+    db = get_database()
+    if scheme.lower() != "bearer" or not verify_api_key(db, supplied_key):
+        raise HTTPException(status_code=401, detail="Enter a valid API key to export the knowledge database.")
+
+    export_collections = ("categories", "courses", "coursesSections", "questions", "sources")
+    serialized: Dict[str, List[Dict[str, Any]]] = {}
+    for collection_name in export_collections:
+        try:
+            documents = db[collection_name].find()
+        except Exception:
+            documents = []
+        records = [_serialize(record) for record in documents]
+        serialized[collection_name] = records
+    full_sources = []
+    source_text_files = []
+    used_source_filenames = set()
+    for source in serialized["sources"]:
+        source_id = str(source.get("id") or source.get("source_id") or "")
+        matching_runs = db["scraping_runs"].find({"source_id": source_id}, sort=[("started_at", -1)])
+        matching_proposals = db["change_proposals"].find({"source_id": source_id})
+        source_texts = []
+        seen_source_texts = set()
+        for collection_name in TARGET_COLLECTIONS:
+            for record in db[collection_name].find({"source_id": source_id}):
+                text = record.get("_full_text") or record.get("body") or record.get("summary") or record.get("description")
+                if collection_name == "sources" and not record.get("_full_text"):
+                    source_text = db["sources"].find_one({"_id": record.get("source_id")})
+                    text = (source_text or {}).get("_full_text") or (source_text or {}).get("body") or (source_text or {}).get("summary") or text
+                if text and str(text) not in seen_source_texts:
+                    seen_source_texts.add(str(text))
+                    source_texts.append({
+                        "text": _serialize(text),
+                        "url": source.get("url"),
+                        "captured_at": _serialize(record.get("created_at")),
+                        "knowledge_record_id": str(record.get("_id", "")),
+                        "target_collection": collection_name,
+                    })
+        for run in matching_runs:
+            payload = run.get("scraped_payload") or {}
+            text = payload.get("_full_text") or payload.get("body") or payload.get("summary")
+            if text and str(text) not in seen_source_texts:
+                seen_source_texts.add(str(text))
+                source_texts.append({
+                    "text": _serialize(text),
+                    "url": source.get("url"),
+                    "captured_at": _serialize(run.get("completed_at") or run.get("started_at")),
+                    "scraping_run_id": str(run.get("_id", "")),
+                })
+        for proposal in matching_proposals:
+            payload = proposal.get("payload") or {}
+            text = payload.get("_full_text") or payload.get("body") or payload.get("summary")
+            if text and str(text) not in seen_source_texts:
+                seen_source_texts.add(str(text))
+                source_texts.append({
+                    "text": _serialize(text),
+                    "url": source.get("url"),
+                    "captured_at": _serialize(proposal.get("detected_at")),
+                    "proposal_id": str(proposal.get("_id", "")),
+                })
+        source["documents"] = source_texts
+        source["full_text"] = "\n\n".join(dict.fromkeys(item["text"] for item in source_texts))
+        source["document_count"] = len(source_texts)
+        full_sources.append(source)
+        source_label = str(source.get("name") or source.get("title") or source.get("source_id") or source.get("id") or "source")
+        safe_label = re.sub(r"[^A-Za-z0-9._-]+", "_", source_label).strip("._-") or "source"
+        source_identifier = str(source.get("source_id") or source.get("id") or len(full_sources))
+        safe_identifier = re.sub(r"[^A-Za-z0-9._-]+", "_", source_identifier).strip("._-") or str(len(full_sources))
+        filename = f"sources/{safe_label}-{safe_identifier}.txt"
+        suffix = 2
+        while filename.casefold() in used_source_filenames:
+            filename = f"sources/{safe_label}-{safe_identifier}-{suffix}.txt"
+            suffix += 1
+        used_source_filenames.add(filename.casefold())
+        document_parts = []
+        for document in source_texts:
+            metadata = [f"URL: {document.get('url') or source.get('url') or ''}"]
+            if document.get("captured_at"):
+                metadata.append(f"Captured: {document['captured_at']}")
+            document_parts.append("\n".join(metadata) + "\n\n" + str(document["text"]))
+        if not document_parts:
+            document_parts.append("No full source text is stored for this source yet.")
+        source_text_files.append((filename, "\n\n".join(document_parts).strip() + "\n"))
+    serialized["sources"] = full_sources
+    knowledge_items = []
+    for collection_name in TARGET_COLLECTIONS:
+        for record in db[collection_name].find():
+            item = _serialize(record)
+            item["target_collection"] = collection_name
+            knowledge_items.append(item)
+    knowledge_items.sort(key=lambda item: (
+        item.get("target_collection", ""),
+        str(item.get("title") or item.get("name") or "").casefold(),
+    ))
+    questions = serialized["questions"]
+    if not questions:
+        questions = [
+            item for item in knowledge_items
+            if item.get("target_collection") == "questions"
+            or any(key in item for key in ("question", "answer", "faq_question"))
+        ]
+        serialized["questions"] = questions
+
+    archive_buffer = io.BytesIO()
+    with zipfile.ZipFile(archive_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "knowledge_items.json",
+            json.dumps(knowledge_items, ensure_ascii=False, indent=2, default=str),
+        )
+        for collection_name in export_collections:
+            if collection_name == "sources":
+                continue
+            archive.writestr(
+                f"{collection_name}.json",
+                json.dumps(serialized[collection_name], ensure_ascii=False, indent=2, default=str),
+            )
+        for source_filename, source_text in source_text_files:
+            archive.writestr(source_filename, source_text)
+        archive.writestr(
+            "branches.json",
+            json.dumps([_serialize(item) for item in db["branches"].find()], ensure_ascii=False, indent=2, default=str),
+        )
+        archive.writestr(
+            "export_manifest.json",
+            json.dumps({
+                "format_version": 1,
+                "exported_at": utc_now().isoformat(),
+                "files": ["knowledge_items.json", *(f"{name}.json" for name in export_collections if name != "sources"), "branches.json", *(filename for filename, _ in source_text_files)],
+                "source_documents_included": True,
+                "source_count": len(source_text_files),
+                "sources_format": "One UTF-8 TXT file per source under sources/; sources.json is intentionally omitted.",
+                "note": "Source text is collected from stored knowledge records, scraping runs, and proposals; no raw HTML or credentials are exported.",
+            }, ensure_ascii=False, indent=2),
+        )
+    archive_buffer.seek(0)
+    filename = f"knowledge-database-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.zip"
+    response = StreamingResponse(archive_buffer, media_type="application/zip")
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response.headers["Cache-Control"] = "no-store"
+    return response
 @router.get("/knowledge/{knowledge_id}", tags=["Knowledge"], summary="Get a knowledge record")
 def get_knowledge_item(knowledge_id: str):
     """Get a single approved knowledge record by ID."""
@@ -1262,7 +1447,92 @@ def delete_knowledge_item(knowledge_id: str):
             cache_invalidate()
             return {"deleted": True, "id": knowledge_id, "target_collection": collection_name, "source_deleted": bool(source_id)}
     raise HTTPException(status_code=404, detail="Knowledge item not found.")
-@router.get("/dashboard/stats", tags=["Dashboard"], summary="Get dashboard statistics")
+def _api_key_is_expired(expires_at: Any, now: datetime) -> bool:
+    if not isinstance(expires_at, datetime):
+        return False
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    return expires_at <= now
+@router.get("/api-keys", tags=["API Keys"], summary="List API key metadata")
+def list_api_keys():
+    # List key metadata only; secret API keys are never returned here.
+    records = get_database()["apiKeys"].find(sort=[("created_at", -1)])
+    now = datetime.now(timezone.utc)
+    return {
+        "api_keys": [
+            {
+                "id": str(record.get("_id", "")),
+                "name": record.get("name", "Unnamed key"),
+                "legacy": "key_prefix" in record,
+                "revealable": bool(record.get("encrypted_key")),
+                "active": bool(record.get("active", True)),
+                "created_at": _serialize(record.get("created_at")),
+                "expires_at": _serialize(record.get("expires_at")),
+                "revoked_at": _serialize(record.get("revoked_at")),
+                "expired": _api_key_is_expired(record.get("expires_at"), now),
+            }
+            for record in records
+        ]
+    }
+
+@router.post("/api-keys", tags=["API Keys"], summary="Create an API key", status_code=201)
+def create_api_key_endpoint(payload: ApiKeyCreatePayload):
+    # Create an API key; its plaintext value is returned once only.
+    try:
+        raw_key = create_api_key(get_database(), payload.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"api_key": raw_key, "name": payload.name.strip()}
+
+@router.post("/api-keys/{key_id}/reveal", tags=["API Keys"], summary="Reveal an API key")
+def reveal_api_key(key_id: str, request: Request, response: Response):
+    # Return the decrypted secret only on an explicit, authenticated action.
+    db = get_database()
+    record = _find_by_id(db["apiKeys"], key_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="API key not found.")
+    if not record.get("active", True):
+        raise HTTPException(status_code=409, detail="Revoked API keys cannot be revealed.")
+    authorization = getattr(request, "headers", {}).get("authorization", "")
+    scheme, _, supplied_key = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not verify_api_key(db, supplied_key.strip()):
+        raise HTTPException(status_code=401, detail="A valid API key is required to reveal secrets.")
+    encrypted_key = record.get("encrypted_key")
+    if not encrypted_key:
+        raise HTTPException(
+            status_code=409,
+            detail="This older key was created before encrypted key recovery. Create a replacement key.",
+        )
+    try:
+        raw_key = decrypt_api_key(encrypted_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return {"api_key": raw_key}
+
+@router.delete("/api-keys/{key_id}", tags=["API Keys"], summary="Revoke an API key")
+def revoke_api_key(key_id: str):
+    # Revoke a key immediately without deleting its audit metadata.
+    db = get_database()
+    record = _find_by_id(db["apiKeys"], key_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="API key not found.")
+    if record.get("name") == "env":
+        raise HTTPException(status_code=403, detail="The environment API key cannot be revoked here.")
+    if not record.get("active", True):
+        raise HTTPException(status_code=409, detail="API key is already revoked.")
+    db["apiKeys"].update_one(
+        {"_id": record["_id"]},
+        {"$set": {"active": False, "revoked_at": utc_now()}},
+    )
+    return {"revoked": True, "id": key_id}
+
+@router.get("/logs", tags=["Application Logs"], summary="Get recent application logs")
+def get_recent_application_logs(limit: int = Query(100, ge=1, le=500)):
+    # Return recent API request and application error logs for the dashboard.
+    return {"logs": read_recent_logs(limit=limit)}
+
+@router.get("/dashboard/stats", tags=["Dashboard Statistics"], summary="Get dashboard statistics")
 def dashboard_stats():
     """Return aggregate counts for dashboard and review center summaries."""
     cached = cache_get("/dashboard/stats", {})
@@ -1291,7 +1561,7 @@ def dashboard_stats():
     stats["last_scraping_execution"] = _serialize(last_runs[0]) if last_runs else None
     cache_set("/dashboard/stats", {}, stats)
     return stats
-@router.post("/scheduler/toggle", tags=["Sources"], summary="Toggle the background auto-scrape scheduler")
+@router.post("/scheduler/toggle", tags=["Scraping"], summary="Toggle the background auto-scrape scheduler")
 def toggle_scheduler(payload: Dict[str, Any]):
     """Enable or disable the background auto-scrape scheduler."""
     enabled = bool(payload.get("enabled", True))
@@ -1303,7 +1573,7 @@ def toggle_scheduler(payload: Dict[str, Any]):
     else:
         scheduler.stop()
     return {"enabled": enabled, "message": "Scheduler enabled." if enabled else "Scheduler disabled."}
-@router.get("/scheduler/status", tags=["Sources"], summary="Get scheduler status")
+@router.get("/scheduler/status", tags=["Scraping"], summary="Get scheduler status")
 def scheduler_status():
     """Return whether the background auto-scrape scheduler is running."""
     scheduler = getattr(app.state, "scheduler", None)
