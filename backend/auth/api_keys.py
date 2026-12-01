@@ -105,8 +105,12 @@ def _main() -> None:
     create_parser.add_argument("--name", required=True, help="Human-readable key label.")
     list_parser = commands.add_parser("list", help="List key metadata without revealing keys.")
     list_parser.set_defaults(command="list")
-    revoke_parser = commands.add_parser("revoke", help="Revoke an API key by MongoDB document ID.")
-    revoke_parser.add_argument("key_id", help="The API key record's MongoDB _id.")
+    disable_parser = commands.add_parser("disable", help="Disable an API key by MongoDB document ID.")
+    disable_parser.add_argument("key_id", help="The API key record's MongoDB document ID.")
+    enable_parser = commands.add_parser("enable", help="Enable an API key by MongoDB document ID.")
+    enable_parser.add_argument("key_id", help="The API key record's MongoDB document ID.")
+    delete_parser = commands.add_parser("delete", help="Delete an API key by MongoDB document ID.")
+    delete_parser.add_argument("key_id", help="The API key record's MongoDB document ID.")
     args = parser.parse_args()
 
     db = get_database()
@@ -117,14 +121,27 @@ def _main() -> None:
         for item in db["apiKeys"].find():
             created = item.get("created_at", "unknown")
             print(f"{item.get('_id')}  {item.get('name')}  SHA-256 hash stored  active={item.get('active', True)}  created={created}")
-    elif args.command == "revoke":
+    elif args.command == "disable":
         result = db["apiKeys"].update_one(
-            {"_id": args.key_id, "active": True},
-            {"$set": {"active": False, "revoked_at": datetime.now(timezone.utc)}},
+            {"_id": args.key_id},
+            {"$set": {"active": False, "disabled_at": datetime.now(timezone.utc)}},
         )
         if not result.modified_count:
-            parser.error("No active API key found with that ID.")
-        print("API key revoked.")
+            parser.error("API key not found or already disabled.")
+        print("API key disabled.")
+    elif args.command == "enable":
+        result = db["apiKeys"].update_one(
+            {"_id": args.key_id},
+            {"$set": {"active": True}},
+        )
+        if not result.modified_count:
+            parser.error("API key not found.")
+        print("API key enabled.")
+    elif args.command == "delete":
+        result = db["apiKeys"].delete_one({"_id": args.key_id})
+        if result.deleted_count == 0:
+            parser.error("API key not found.")
+        print("API key deleted.")
 
 if __name__ == "__main__":
     _main()

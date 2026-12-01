@@ -73,11 +73,61 @@ def test_api_key_management_is_available_and_secrets_are_one_time(monkeypatch):
         assert revealed.headers["cache-control"] == "no-store"
         revoked = client.delete(f"/api/api-keys/{key_record['_id']}", headers=headers)
         assert revoked.status_code == 200
-        assert db["apiKeys"].find_one({"key_hash": hash_api_key(generated_key)})["active"] is False
-        assert client.post(
-            f"/api/api-keys/{key_record['_id']}/reveal",
-            headers=headers,
-        ).status_code == 409
+        assert db["apiKeys"].find_one({"key_hash": hash_api_key(generated_key)}) is None
+
+def test_api_key_toggle_disable_and_enable(monkeypatch):
+    db, key, client = make_client(monkeypatch)
+    with client:
+        headers = {"Authorization": f"Bearer {key}"}
+        created = client.post("/api/api-keys", headers=headers, json={"name": "toggle-me"})
+        assert created.status_code == 201
+        generated_key = created.json()["api_key"]
+        key_record = db["apiKeys"].find_one({"key_hash": hash_api_key(generated_key)})
+        key_id = str(key_record["_id"])
+
+        # Disable the key
+        disabled = client.patch(f"/api/api-keys/{key_id}/toggle", headers=headers, json={"enabled": False})
+        assert disabled.status_code == 200
+        assert disabled.json()["enabled"] is False
+        record = db["apiKeys"].find_one({"key_hash": hash_api_key(generated_key)})
+        assert record["active"] is False
+        assert "disabled_at" in record
+        assert verify_api_key(db, generated_key) is False
+
+        # Re-enable the key
+        enabled = client.patch(f"/api/api-keys/{key_id}/toggle", headers=headers, json={"enabled": True})
+        assert enabled.status_code == 200
+        assert enabled.json()["enabled"] is True
+        record = db["apiKeys"].find_one({"key_hash": hash_api_key(generated_key)})
+        assert record["active"] is True
+
+
+def test_env_key_cannot_be_toggled_or_deleted(monkeypatch):
+    db, key, client = make_client(monkeypatch)
+    with client:
+        headers = {"Authorization": f"Bearer {key}"}
+        listed = client.get("/api/api-keys", headers=headers)
+        env_key = next((k for k in listed.json()["api_keys"] if k.get("name") == "env"), None)
+        if env_key:
+            assert client.patch(f"/api/api-keys/{env_key['id']}/toggle", headers=headers, json={"enabled": False}).status_code == 403
+            assert client.delete(f"/api/api-keys/{env_key['id']}", headers=headers).status_code == 403
+
+
+def test_api_key_delete_removes_record(monkeypatch):
+    db, key, client = make_client(monkeypatch)
+    with client:
+        headers = {"Authorization": f"Bearer {key}"}
+        created = client.post("/api/api-keys", headers=headers, json={"name": "delete-me"})
+        assert created.status_code == 201
+        generated_key = created.json()["api_key"]
+        key_record = db["apiKeys"].find_one({"key_hash": hash_api_key(generated_key)})
+        key_id = str(key_record["_id"])
+        assert db["apiKeys"].find_one({"_id": key_record["_id"]}) is not None
+        deleted = client.delete(f"/api/api-keys/{key_id}", headers=headers)
+        assert deleted.status_code == 200
+        assert deleted.json()["deleted"] is True
+        assert db["apiKeys"].find_one({"_id": key_record["_id"]}) is None
+
 
 def test_env_key_seeding_accepts_new_prefix_free_keys(monkeypatch):
     from backend.core.database import _seed_api_key_from_env
