@@ -1,0 +1,816 @@
+2026-12-01 08:34:36+0100 INFO tict: Application startup
+2026-12-01 08:34:37+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:34:56+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (34.8 ms)
+2026-12-01 08:34:56+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (14.8 ms)
+2026-12-01 08:34:56+0100 INFO tict: API request: GET /api/logs -> 200 (20.4 ms)
+2026-12-01 08:34:58+0100 INFO tict: API request: GET /api/api-keys -> 200 (4.3 ms)
+2026-12-01 08:35:19+0100 INFO tict: API request: GET /api/scraping-runs -> 200 (326.2 ms)
+2026-12-01 08:35:19+0100 INFO tict: API request: GET /api/source-proposals -> 200 (37.0 ms)
+2026-12-01 08:35:20+0100 INFO tict: API request: GET /api/proposals -> 200 (348.1 ms)
+2026-12-01 08:35:20+0100 INFO tict: API request: GET /api/categories -> 200 (18.6 ms)
+2026-12-01 08:35:20+0100 INFO tict: API request: GET /api/branches -> 200 (24.3 ms)
+2026-12-01 08:35:20+0100 INFO tict: API request: GET /api/knowledge -> 200 (47.5 ms)
+2026-12-01 08:35:20+0100 INFO tict: API request: GET /api/knowledge -> 200 (20.4 ms)
+2026-12-01 08:35:25+0100 INFO tict: API request: GET /api/source-proposals -> 200 (214.0 ms)
+2026-12-01 08:35:25+0100 INFO tict: API request: GET /api/proposals -> 200 (216.3 ms)
+2026-12-01 08:35:26+0100 INFO tict: API request: GET /api/sources -> 200 (13.0 ms)
+2026-12-01 08:35:29+0100 INFO tict: API request: GET /api/sources -> 200 (7.9 ms)
+2026-12-01 08:35:30+0100 INFO tict: API request: GET /api/api-keys -> 200 (2.6 ms)
+2026-12-01 08:35:34+0100 INFO tict: API request: POST /api/api-keys/6b0d5cc131b88b303604e793/reveal -> 200 (6.3 ms)
+2026-12-01 08:37:17+0100 INFO tict: API request: GET /api/sources -> 200 (11.9 ms)
+2026-12-01 08:37:18+0100 INFO tict: API request: GET /api/logs -> 200 (15.4 ms)
+2026-12-01 08:37:18+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (40.3 ms)
+2026-12-01 08:37:19+0100 INFO tict: API request: GET /api/sources -> 200 (7.7 ms)
+2026-12-01 08:37:19+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (9.0 ms)
+2026-12-01 08:37:20+0100 INFO tict: API request: GET /api/logs -> 200 (12.8 ms)
+2026-12-01 08:37:21+0100 INFO tict: API request: GET /api/source-proposals -> 200 (11.5 ms)
+2026-12-01 08:37:21+0100 INFO tict: API request: GET /api/proposals -> 200 (276.6 ms)
+2026-12-01 08:37:22+0100 INFO tict: API request: GET /api/knowledge -> 200 (30.6 ms)
+2026-12-01 08:37:22+0100 INFO tict: API request: GET /api/knowledge -> 200 (23.0 ms)
+2026-12-01 08:37:22+0100 INFO tict: API request: GET /api/api-keys -> 200 (2.6 ms)
+2026-12-01 08:40:11+0100 INFO tict: API request: GET /api/sources -> 200 (16.3 ms)
+2026-12-01 08:40:14+0100 INFO tict: API request: GET /api/api-keys -> 200 (2.7 ms)
+2026-12-01 08:40:17+0100 INFO tict: API request: POST /api/api-keys/6b081f5698ac66676b5abb2c/reveal -> 200 (2.3 ms)
+2026-12-01 08:40:19+0100 INFO tict: API request: POST /api/api-keys/6b0d5cc131b88b303604e793/reveal -> 200 (1.9 ms)
+2026-12-01 08:40:20+0100 INFO tict: API request: POST /api/api-keys/6b0d5cc131b88b303604e793/reveal -> 200 (2.0 ms)
+2026-12-01 08:40:26+0100 INFO tict: API request: POST /api/api-keys -> 201 (2.5 ms)
+2026-12-01 08:40:26+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.3 ms)
+2026-12-01 08:40:32+0100 INFO tict: API request: POST /api/api-keys/6b0e79ea6c4f880e3621bdd0/reveal -> 200 (1.9 ms)
+2026-12-01 08:41:36+0100 INFO tict: API request: DELETE /api/api-keys/6b0e79ea6c4f880e3621bdd0 -> 200 (3.1 ms)
+2026-12-01 08:41:36+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.4 ms)
+2026-12-01 08:41:49+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (17.5 ms)
+2026-12-01 08:41:49+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (11.4 ms)
+2026-12-01 08:41:49+0100 INFO tict: API request: GET /api/logs -> 200 (17.0 ms)
+2026-12-01 08:41:51+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.4 ms)
+2026-12-01 08:43:51+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:43:54+0100 INFO tict: Application startup
+2026-12-01 08:43:54+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:22+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:25+0100 INFO tict: Application startup
+2026-12-01 08:44:25+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:30+0100 INFO tict: Application startup
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:30+0100 INFO tict: API request: GET /api/health -> 200 (1.0 ms)
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:30+0100 INFO tict: Application startup
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:30+0100 INFO tict: Application startup
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:30+0100 INFO tict: Application startup
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:30+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.1 ms)
+2026-12-01 08:44:30+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.3 ms)
+2026-12-01 08:44:30+0100 INFO tict: API request: GET /api/api-keys -> 200 (0.6 ms)
+2026-12-01 08:44:30+0100 INFO tict: API request: POST /api/api-keys/1fbd04bd-5c60-48d1-9351-405a94cc4f94/reveal -> 200 (0.5 ms)
+2026-12-01 08:44:30+0100 INFO tict: API request: DELETE /api/api-keys/1fbd04bd-5c60-48d1-9351-405a94cc4f94 -> 200 (0.5 ms)
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:30+0100 INFO tict: Application startup
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:30+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (3.5 ms)
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:30+0100 INFO tict: Application startup
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:30+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (1.7 ms)
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:30+0100 INFO tict: Application startup
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:30+0100 INFO tict: Application startup
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:30+0100 INFO tict: Application startup
+2026-12-01 08:44:30+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/knowledge -> 200 (1.4 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.8 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (4.0 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.6 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.9 ms)
+2026-12-01 08:44:31+0100 WARNING tict: API request: GET /api/knowledge -> 400 (0.6 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: test log entry
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/logs -> 200 (3.4 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/v1/logs -> 200 (1.9 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scrape completed for source Scheduled source
+2026-12-01 08:44:31+0100 WARNING tict.scheduler: Skipping source Scheduled source because last_scraped_at is invalid: Invalid isoformat string: 'not-a-date'
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scrape completed for source first
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scrape completed for source second
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scrape completed for source third
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/sources -> 202 (3.5 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/sources -> 200 (0.6 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/source-proposals -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/source-proposals/2b9d1dda-5f20-45ab-b4e8-2ea0fababc89/approve -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (1.7 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/sources -> 200 (1.2 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/sources -> 202 (1.8 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/source-proposals/957b3046-43ab-4384-af98-0182d57968ba/reject -> 200 (0.9 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/sources -> 202 (1.9 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/source-proposals/d37a66f1-4d4a-4073-8ead-5b44edec7f72/approve -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/sources/430b0112-8ea8-49c3-977e-a39b959993a2/latest-scrape -> 200 (0.8 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/sources/source-archive/scrape -> 200 (1.6 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/sources/source-archive/latest-scrape -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/scraping-runs/c5baddca-6cdb-406c-bdd8-7015912eabcf -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 ERROR tict: API request: POST /api/sources/source-partial/scrape -> 502 (1.1 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: GET /api/sources/source-partial/latest-scrape -> 200 (0.7 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/sources -> 202 (2.3 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/sources -> 202 (1.4 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/sources -> 202 (2.4 ms)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/source-proposals/0fa17042-269c-4c46-885e-f5712e8a43ac/approve -> 200 (0.9 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/sources/source-universal/scrape -> 200 (1.5 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/sources/source-preview/preview -> 200 (1.1 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:44:31+0100 INFO tict: Application startup
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:44:31+0100 INFO tict: API request: POST /api/source-proposals/gdpr-proposal/scan -> 200 (1.1 ms)
+2026-12-01 08:44:31+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/health -> 200 (0.9 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/api-keys -> 200 (0.9 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.7 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/api-keys -> 200 (0.7 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/api-keys/e48f88f3-2318-4145-8cc1-4d49119076c2/reveal -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: DELETE /api/api-keys/e48f88f3-2318-4145-8cc1-4d49119076c2 -> 200 (0.5 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.5 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: PATCH /api/api-keys/aee17007-772d-448b-bddf-2bf9e1299ea9/toggle -> 200 (0.8 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: PATCH /api/api-keys/aee17007-772d-448b-bddf-2bf9e1299ea9/toggle -> 200 (0.8 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.0 ms)
+2026-12-01 08:45:24+0100 WARNING tict: API request: PATCH /api/api-keys/bedac4c2-d6fd-4c4d-844d-2455ead7b5c5/toggle -> 403 (0.9 ms)
+2026-12-01 08:45:24+0100 WARNING tict: API request: DELETE /api/api-keys/bedac4c2-d6fd-4c4d-844d-2455ead7b5c5 -> 403 (0.4 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.5 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: DELETE /api/api-keys/69a7e88c-bd87-4486-8891-bcacc9847ece -> 200 (0.5 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (1.8 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (1.4 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/knowledge -> 200 (1.2 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/knowledge -> 200 (1.4 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.8 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (3.2 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:45:24+0100 WARNING tict: API request: GET /api/knowledge -> 400 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: test log entry
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/logs -> 200 (3.7 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/v1/logs -> 200 (1.9 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scrape completed for source Scheduled source
+2026-12-01 08:45:24+0100 WARNING tict.scheduler: Skipping source Scheduled source because last_scraped_at is invalid: Invalid isoformat string: 'not-a-date'
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scrape completed for source first
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scrape completed for source second
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scrape completed for source third
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/sources -> 202 (4.3 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/sources -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/source-proposals -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/source-proposals/b01c6722-a94f-4198-bdd4-62eea0ace48a/approve -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (2.0 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/sources -> 200 (2.1 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/sources -> 202 (2.0 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/source-proposals/cb3e2f0e-98fb-4680-be8c-d0d299179149/reject -> 200 (0.7 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/sources -> 202 (2.2 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/source-proposals/a239a462-6b2f-4429-8aca-9269dcf2d984/approve -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/sources/914d432e-9812-4f65-847c-3462c7ef19e5/latest-scrape -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/sources/source-archive/scrape -> 200 (1.7 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/sources/source-archive/latest-scrape -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/scraping-runs/e5c58f9c-4bfa-49f0-9cc0-af1566bb07f6 -> 200 (0.7 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 ERROR tict: API request: POST /api/sources/source-partial/scrape -> 502 (1.1 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: GET /api/sources/source-partial/latest-scrape -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/sources -> 202 (1.8 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/sources -> 202 (1.2 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/sources -> 202 (1.7 ms)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/source-proposals/ca338d10-5272-4d5c-9d27-eca33d065ebe/approve -> 200 (0.6 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/sources/source-universal/scrape -> 200 (1.4 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/sources/source-preview/preview -> 200 (1.1 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:45:24+0100 INFO tict: Application startup
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:45:24+0100 INFO tict: API request: POST /api/source-proposals/gdpr-proposal/scan -> 200 (0.9 ms)
+2026-12-01 08:45:24+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:46:30+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (20.9 ms)
+2026-12-01 08:46:31+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (6.6 ms)
+2026-12-01 08:46:31+0100 INFO tict: API request: GET /api/logs -> 200 (11.2 ms)
+2026-12-01 08:46:32+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.5 ms)
+2026-12-01 08:46:45+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (3.8 ms)
+2026-12-01 08:46:45+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (4.8 ms)
+2026-12-01 08:46:45+0100 INFO tict: API request: GET /api/logs -> 200 (12.8 ms)
+2026-12-01 08:46:46+0100 INFO tict: API request: GET /api/api-keys -> 200 (2.0 ms)
+2026-12-01 08:47:05+0100 INFO tict: API request: DELETE /api/api-keys/6b0e79ea6c4f880e3621bdd0 -> 200 (4.7 ms)
+2026-12-01 08:47:05+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.4 ms)
+2026-12-01 08:47:10+0100 INFO tict: API request: POST /api/api-keys -> 201 (3.9 ms)
+2026-12-01 08:47:10+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.4 ms)
+2026-12-01 08:49:11+0100 INFO tict: Application startup
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:11+0100 INFO tict: API request: GET /api/health -> 200 (0.8 ms)
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:11+0100 INFO tict: Application startup
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:11+0100 INFO tict: Application startup
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:11+0100 INFO tict: Application startup
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:11+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.0 ms)
+2026-12-01 08:49:11+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.6 ms)
+2026-12-01 08:49:11+0100 INFO tict: API request: GET /api/api-keys -> 200 (0.7 ms)
+2026-12-01 08:49:11+0100 INFO tict: API request: POST /api/api-keys/d48c7dbd-8f52-4c24-98ff-d6ee8a89f79a/reveal -> 200 (1.3 ms)
+2026-12-01 08:49:11+0100 INFO tict: API request: DELETE /api/api-keys/d48c7dbd-8f52-4c24-98ff-d6ee8a89f79a -> 200 (0.5 ms)
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:11+0100 INFO tict: Application startup
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:11+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.5 ms)
+2026-12-01 08:49:11+0100 INFO tict: API request: PATCH /api/api-keys/02626f64-34cf-4edc-b609-339603353144/toggle -> 200 (0.7 ms)
+2026-12-01 08:49:11+0100 INFO tict: API request: PATCH /api/api-keys/02626f64-34cf-4edc-b609-339603353144/toggle -> 200 (0.7 ms)
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:11+0100 INFO tict: Application startup
+2026-12-01 08:49:11+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:11+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.1 ms)
+2026-12-01 08:49:11+0100 WARNING tict: API request: PATCH /api/api-keys/8d4b2541-4893-4f6a-8d83-08f1cdf64893/toggle -> 403 (0.8 ms)
+2026-12-01 08:49:12+0100 WARNING tict: API request: DELETE /api/api-keys/8d4b2541-4893-4f6a-8d83-08f1cdf64893 -> 403 (0.5 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.7 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: DELETE /api/api-keys/6fb89a72-cf4b-4611-95d7-5f29b780af89 -> 200 (0.5 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (2.1 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (1.5 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/knowledge -> 200 (1.1 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/knowledge -> 200 (29.1 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (3.2 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (0.6 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.6 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/knowledge -> 200 (1.1 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.8 ms)
+2026-12-01 08:49:12+0100 WARNING tict: API request: GET /api/knowledge -> 400 (0.6 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: test log entry
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/logs -> 200 (3.5 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/v1/logs -> 200 (1.8 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scrape completed for source Scheduled source
+2026-12-01 08:49:12+0100 WARNING tict.scheduler: Skipping source Scheduled source because last_scraped_at is invalid: Invalid isoformat string: 'not-a-date'
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scrape completed for source first
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scrape completed for source second
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scrape completed for source third
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/sources -> 202 (2.9 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/sources -> 200 (0.5 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/source-proposals -> 200 (0.6 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/source-proposals/f1140a23-9ced-4020-ac4c-28f89b09ab67/approve -> 200 (0.7 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (1.8 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/sources -> 200 (1.0 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/sources -> 202 (1.8 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/source-proposals/8da87ae9-8b62-494a-8652-2a9262c8782f/reject -> 200 (0.7 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/sources -> 202 (1.8 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/source-proposals/36186aa6-b67c-46f1-8572-53959acfef1b/approve -> 200 (0.7 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/sources/74956cc3-da89-47ae-83f9-ad48bd269a68/latest-scrape -> 200 (0.6 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/sources/source-archive/scrape -> 200 (2.1 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/sources/source-archive/latest-scrape -> 200 (0.7 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/scraping-runs/e4cbad77-1150-4e4a-aec4-dfbdaa83a287 -> 200 (0.5 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 ERROR tict: API request: POST /api/sources/source-partial/scrape -> 502 (1.1 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: GET /api/sources/source-partial/latest-scrape -> 200 (0.7 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/sources -> 202 (2.1 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/sources -> 202 (1.4 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/sources -> 202 (2.0 ms)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/source-proposals/0dd199dc-f9df-4ef1-83b5-0223a839a713/approve -> 200 (0.8 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/sources/source-universal/scrape -> 200 (1.7 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/sources/source-preview/preview -> 200 (1.2 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:12+0100 INFO tict: Application startup
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:49:12+0100 INFO tict: API request: POST /api/source-proposals/gdpr-proposal/scan -> 200 (1.0 ms)
+2026-12-01 08:49:12+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:49:55+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.6 ms)
+2026-12-01 08:49:55+0100 INFO tict: API request: GET /api/api-keys -> 200 (3.3 ms)
+2026-12-01 08:49:59+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (17.6 ms)
+2026-12-01 08:49:59+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (8.6 ms)
+2026-12-01 08:49:59+0100 INFO tict: API request: GET /api/logs -> 200 (15.9 ms)
+2026-12-01 08:50:00+0100 INFO tict: API request: GET /api/api-keys -> 200 (4.4 ms)
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/health -> 200 (1.1 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.0 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.9 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/api-keys -> 200 (0.7 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/api-keys/fd96d57d-e125-4291-8af2-a6cbcbf7aea8/reveal -> 200 (1.4 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: DELETE /api/api-keys/fd96d57d-e125-4291-8af2-a6cbcbf7aea8 -> 200 (0.5 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/api-keys -> 201 (2.9 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: PATCH /api/api-keys/cbed53e0-eed8-451d-8704-41d847b51b05/toggle -> 200 (1.0 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: PATCH /api/api-keys/cbed53e0-eed8-451d-8704-41d847b51b05/toggle -> 200 (0.9 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.3 ms)
+2026-12-01 08:50:41+0100 WARNING tict: API request: PATCH /api/api-keys/fc0d6027-7f9d-4669-a38f-13749e91486b/toggle -> 403 (0.9 ms)
+2026-12-01 08:50:41+0100 WARNING tict: API request: DELETE /api/api-keys/fc0d6027-7f9d-4669-a38f-13749e91486b -> 403 (0.5 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.5 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: DELETE /api/api-keys/82cc1907-1f91-41c9-a875-a38c9f241ce1 -> 200 (0.5 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (1.8 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (1.5 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (1.2 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.8 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (34.5 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (3.2 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (1.8 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.8 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (1.6 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.7 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.8 ms)
+2026-12-01 08:50:41+0100 WARNING tict: API request: GET /api/knowledge -> 400 (0.6 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: test log entry
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/logs -> 200 (4.8 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/v1/logs -> 200 (2.7 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scrape completed for source Scheduled source
+2026-12-01 08:50:41+0100 WARNING tict.scheduler: Skipping source Scheduled source because last_scraped_at is invalid: Invalid isoformat string: 'not-a-date'
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scrape completed for source first
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scrape completed for source second
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scrape completed for source third
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/sources -> 202 (2.9 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/sources -> 200 (0.6 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/source-proposals -> 200 (0.8 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/source-proposals/e1e349ee-c0bd-451a-ad82-a8525371e71c/approve -> 200 (1.1 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (1.6 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/sources -> 200 (1.1 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/sources -> 202 (2.1 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/source-proposals/73218d5c-083c-45e2-ab96-6c9f8add2752/reject -> 200 (0.7 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/sources -> 202 (2.4 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/source-proposals/2b65031b-a76a-4cd0-9440-c470b573d179/approve -> 200 (0.7 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/sources/1fce5a6f-339a-48d3-8884-5e617beb5195/latest-scrape -> 200 (0.5 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/sources/source-archive/scrape -> 200 (1.6 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/sources/source-archive/latest-scrape -> 200 (0.7 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/scraping-runs/093f42ff-479d-4f05-be84-c12d8ea18bb4 -> 200 (0.7 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 ERROR tict: API request: POST /api/sources/source-partial/scrape -> 502 (1.1 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: GET /api/sources/source-partial/latest-scrape -> 200 (0.6 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/sources -> 202 (2.5 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/sources -> 202 (1.5 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/sources -> 202 (2.2 ms)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/source-proposals/4bd2f489-4c15-4b40-a877-5e25d8f986de/approve -> 200 (0.6 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/sources/source-universal/scrape -> 200 (1.9 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict: API request: POST /api/sources/source-preview/preview -> 200 (1.2 ms)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:41+0100 INFO tict: Application startup
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:50:42+0100 INFO tict: Application startup
+2026-12-01 08:50:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:50:42+0100 INFO tict: API request: POST /api/source-proposals/gdpr-proposal/scan -> 200 (1.1 ms)
+2026-12-01 08:50:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:51:04+0100 INFO tict: API request: POST /api/api-keys/6b0e7b7e5c804da6017d920d/reveal -> 200 (3.7 ms)
+2026-12-01 08:51:10+0100 INFO tict: API request: GET /api/categories -> 200 (11.1 ms)
+2026-12-01 08:51:10+0100 INFO tict: API request: GET /api/branches -> 200 (9.2 ms)
+2026-12-01 08:51:10+0100 INFO tict: API request: GET /api/knowledge -> 200 (34.7 ms)
+2026-12-01 08:51:10+0100 INFO tict: API request: GET /api/knowledge -> 200 (21.8 ms)
+2026-12-01 08:51:11+0100 INFO tict: API request: GET /api/logs -> 200 (5.3 ms)
+2026-12-01 08:51:11+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (41.3 ms)
+2026-12-01 08:51:12+0100 INFO tict: API request: GET /api/sources -> 200 (15.5 ms)
+2026-12-01 08:51:14+0100 INFO tict: API request: GET /api/api-keys -> 200 (2.9 ms)
+2026-12-01 08:51:24+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (5.9 ms)
+2026-12-01 08:51:24+0100 INFO tict: API request: GET /api/logs -> 200 (9.3 ms)
+2026-12-01 08:51:25+0100 INFO tict: API request: GET /api/sources -> 200 (7.7 ms)
+2026-12-01 08:51:29+0100 INFO tict: API request: GET /api/scraping-runs -> 200 (335.2 ms)
+2026-12-01 08:51:29+0100 INFO tict: API request: GET /api/source-proposals -> 200 (13.0 ms)
+2026-12-01 08:51:30+0100 INFO tict: API request: GET /api/proposals -> 200 (285.6 ms)
+2026-12-01 08:51:30+0100 INFO tict: API request: GET /api/knowledge -> 200 (28.3 ms)
+2026-12-01 08:51:30+0100 INFO tict: API request: GET /api/knowledge -> 200 (25.0 ms)
+2026-12-01 08:51:30+0100 INFO tict: API request: GET /api/api-keys -> 200 (3.0 ms)
+2026-12-01 08:51:46+0100 INFO tict: API request: GET /api/sources -> 200 (12.9 ms)
+2026-12-01 08:52:21+0100 INFO tict: API request: GET /api/sources -> 200 (14.3 ms)
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/health -> 200 (0.8 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.0 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: POST /api/api-keys -> 201 (1.4 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/api-keys -> 200 (0.6 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: POST /api/api-keys/0dc2bcd5-9168-438b-92c6-f9942cba702b/reveal -> 200 (2.4 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: DELETE /api/api-keys/0dc2bcd5-9168-438b-92c6-f9942cba702b -> 200 (0.7 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: POST /api/api-keys -> 201 (3.2 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: PATCH /api/api-keys/3ca88b54-ae44-4518-a029-3155cf22b2ba/toggle -> 200 (1.0 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: PATCH /api/api-keys/3ca88b54-ae44-4518-a029-3155cf22b2ba/toggle -> 200 (0.8 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/api-keys -> 200 (2.7 ms)
+2026-12-01 08:52:41+0100 WARNING tict: API request: PATCH /api/api-keys/4f8fce94-b4d8-4d98-a18c-3e4fe2e7af80/toggle -> 403 (0.8 ms)
+2026-12-01 08:52:41+0100 WARNING tict: API request: DELETE /api/api-keys/4f8fce94-b4d8-4d98-a18c-3e4fe2e7af80 -> 403 (0.5 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: POST /api/api-keys -> 201 (3.6 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: DELETE /api/api-keys/2a252a77-694c-4943-ab86-6777e9720d94 -> 200 (0.7 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (1.9 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: POST /api/knowledge/export -> 200 (1.6 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (3.4 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (1.7 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (36.9 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (3.8 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (0.8 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.8 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.8 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.8 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/knowledge -> 200 (0.9 ms)
+2026-12-01 08:52:41+0100 WARNING tict: API request: GET /api/knowledge -> 400 (0.5 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: test log entry
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/logs -> 200 (3.9 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/v1/logs -> 200 (2.0 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scrape completed for source Scheduled source
+2026-12-01 08:52:41+0100 WARNING tict.scheduler: Skipping source Scheduled source because last_scraped_at is invalid: Invalid isoformat string: 'not-a-date'
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scrape completed for source first
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scrape completed for source second
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scrape completed for source third
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: POST /api/sources -> 202 (2.9 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/sources -> 200 (0.6 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/source-proposals -> 200 (0.7 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: POST /api/source-proposals/13c37b99-aa11-4d97-8d32-6b177b484f33/approve -> 200 (2.4 ms)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (1.8 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:41+0100 INFO tict: API request: GET /api/sources -> 200 (1.4 ms)
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:41+0100 INFO tict: Application startup
+2026-12-01 08:52:41+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/sources -> 202 (2.2 ms)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/source-proposals/8ed1d4cd-606e-4895-a7ef-45669769bcec/reject -> 200 (1.2 ms)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:42+0100 INFO tict: Application startup
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/sources -> 202 (1.8 ms)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/source-proposals/bdc854ef-fc1c-4452-9ac4-68a90b4c2600/approve -> 200 (0.6 ms)
+2026-12-01 08:52:42+0100 INFO tict: API request: GET /api/sources/545459b6-b944-4f11-b0ae-1cca62ac8075/latest-scrape -> 200 (0.5 ms)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:42+0100 INFO tict: Application startup
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/sources/source-archive/scrape -> 200 (1.4 ms)
+2026-12-01 08:52:42+0100 INFO tict: API request: GET /api/sources/source-archive/latest-scrape -> 200 (0.5 ms)
+2026-12-01 08:52:42+0100 INFO tict: API request: GET /api/scraping-runs/75bfd171-b741-41af-8d8d-b69c7f4e4c2f -> 200 (1.7 ms)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:42+0100 INFO tict: Application startup
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 ERROR tict: API request: POST /api/sources/source-partial/scrape -> 502 (2.0 ms)
+2026-12-01 08:52:42+0100 INFO tict: API request: GET /api/sources/source-partial/latest-scrape -> 200 (0.9 ms)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:42+0100 INFO tict: Application startup
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/sources -> 202 (4.6 ms)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/sources -> 202 (1.5 ms)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:42+0100 INFO tict: Application startup
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/sources -> 202 (1.8 ms)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/source-proposals/bffe152f-244b-4729-a6fc-e7bdad844cb0/approve -> 200 (0.7 ms)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:42+0100 INFO tict: Application startup
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/sources/source-universal/scrape -> 200 (1.4 ms)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:42+0100 INFO tict: Application startup
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/sources/source-preview/preview -> 200 (1.1 ms)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:42+0100 INFO tict: Application startup
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 08:52:42+0100 INFO tict: Application startup
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-01 08:52:42+0100 INFO tict: API request: POST /api/source-proposals/gdpr-proposal/scan -> 200 (1.0 ms)
+2026-12-01 08:52:42+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-01 09:02:02+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (19.9 ms)
+2026-12-01 09:02:02+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 (8.0 ms)
+2026-12-01 09:02:02+0100 INFO tict: API request: GET /api/logs -> 200 (18.3 ms)
+2026-12-01 09:02:03+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.7 ms)
+2026-12-01 09:02:05+0100 INFO tict: API request: PATCH /api/api-keys/6b0e7b7e5c804da6017d920d/toggle -> 200 (2.8 ms)
+2026-12-01 09:02:05+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.5 ms)
+2026-12-01 09:02:07+0100 INFO tict: API request: PATCH /api/api-keys/6b0e7b7e5c804da6017d920d/toggle -> 200 (3.8 ms)
+2026-12-01 09:02:07+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.4 ms)
+2026-12-01 09:02:10+0100 INFO tict: API request: DELETE /api/api-keys/6b0e7b7e5c804da6017d920d -> 200 (1.8 ms)
+2026-12-01 09:02:10+0100 INFO tict: API request: GET /api/api-keys -> 200 (1.4 ms)

@@ -1510,22 +1510,38 @@ def reveal_api_key(key_id: str, request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
     return {"api_key": raw_key}
 
-@router.delete("/api-keys/{key_id}", tags=["API Keys"], summary="Revoke an API key")
-def revoke_api_key(key_id: str):
-    # Revoke a key immediately without deleting its audit metadata.
+@router.delete("/api-keys/{key_id}", tags=["API Keys"], summary="Delete an API key")
+def delete_api_key(key_id: str):
+    # Permanently delete an API key record and all its metadata.
     db = get_database()
     record = _find_by_id(db["apiKeys"], key_id)
     if not record:
         raise HTTPException(status_code=404, detail="API key not found.")
     if record.get("name") == "env":
-        raise HTTPException(status_code=403, detail="The environment API key cannot be revoked here.")
-    if not record.get("active", True):
-        raise HTTPException(status_code=409, detail="API key is already revoked.")
-    db["apiKeys"].update_one(
-        {"_id": record["_id"]},
-        {"$set": {"active": False, "revoked_at": utc_now()}},
-    )
-    return {"revoked": True, "id": key_id}
+        raise HTTPException(status_code=403, detail="The environment API key cannot be deleted here.")
+    db["apiKeys"].delete_one({"_id": record["_id"]})
+    return {"deleted": True, "id": key_id}
+
+
+@router.patch("/api-keys/{key_id}/toggle", tags=["API Keys"], summary="Enable or disable an API key")
+def toggle_api_key(key_id: str, payload: Dict[str, Any]):
+    # Enable or disable an API key without deleting it. Disabled keys stop
+    # working immediately but keep their audit metadata.
+    db = get_database()
+    record = _find_by_id(db["apiKeys"], key_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="API key not found.")
+    if record.get("name") == "env":
+        raise HTTPException(status_code=403, detail="The environment API key cannot be toggled here.")
+    enabled = bool(payload.get("enabled", True))
+    update: Dict[str, Any] = {"active": enabled}
+    if not enabled:
+        update["disabled_at"] = utc_now()
+    else:
+        update.pop("disabled_at", None)
+    db["apiKeys"].update_one({"_id": record["_id"]}, {"$set": update})
+    return {"enabled": enabled, "id": key_id}
+
 
 @router.get("/logs", tags=["Application Logs"], summary="Get recent application logs")
 def get_recent_application_logs(limit: int = Query(100, ge=1, le=500)):

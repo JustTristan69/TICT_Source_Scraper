@@ -204,6 +204,9 @@ const api = {
   put(url, payload) {
     return this.request(url, { method: 'PUT', body: JSON.stringify(payload) });
   },
+  patch(url, payload = {}) {
+    return this.request(url, { method: 'PATCH', body: JSON.stringify(payload) });
+  },
   delete(url) { return this.request(url, { method: 'DELETE' }); },
 };
 
@@ -378,7 +381,7 @@ async function renderApiKeys(newlyCreatedKey = '', searchQuery = '') {
     const filteredKeys = keys;
     container.innerHTML = `
       <section class="panel api-keys-intro">
-        <div class="panel-heading"><div><h3>Manage API keys</h3><p>Create keys for integrations and revoke keys that should no longer have access. Secret values are only shown once.</p></div><span class="source-count">${keys.filter((key) => key.active && !key.expired).length} active</span></div>
+        <div class="panel-heading"><div><h3>Manage API keys</h3><p>Create keys for integrations and revoke keys that should no longer have access. Secret values are only shown once.</p></div><span class="source-count">${keys.filter((key) => key.active && !key.expired).length} enabled</span></div>
       </section>
       <section class="panel api-key-create-panel">
         <div class="api-key-create-heading"><span class="api-key-step">${icon('key', 18)}</span><div><h3>Create a new key</h3><p>Give the key a name to remember what uses it. You can copy it once after it is created.</p></div></div>
@@ -392,14 +395,18 @@ async function renderApiKeys(newlyCreatedKey = '', searchQuery = '') {
         <div class="panel-heading"><div><h3>Existing keys</h3></div></div>
         <label class="api-key-search"><span class="sr-only">Search API keys</span><span class="api-key-search-icon">${icon('search', 18)}</span><input id="api-key-search" type="search" placeholder="Search by name, key ID, or status…" value="${escapeHtml(searchQuery.startsWith('new:') ? '' : searchQuery)}" autocomplete="off" /></label>
         ${filteredKeys.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>API key</th><th>Status</th><th>Created</th><th>Expires</th><th>Actions</th></tr></thead><tbody>${filteredKeys.map((key) => {
-          const status = key.expired ? 'Expired' : key.active ? 'Active' : 'Revoked';
+          const status = key.expired ? 'Expired' : key.active ? 'Enabled' : 'Disabled';
           const enabled = key.active && !key.expired;
           const name = `${escapeHtml(key.name)}${key.legacy ? ' <small>(legacy key)</small>' : ''}`;
           const searchText = `${key.name} ${key.id} ${key.legacy ? 'legacy' : ''} ${status}`.toLocaleLowerCase();
           const secretCell = key.revealable
             ? `<div class="api-key-secret-cell"><input class="api-key-secret-input" type="password" value="${hiddenApiKeyMask}" readonly data-key-value="${escapeHtml(key.id)}" data-visible="false" aria-label="Hidden API key" /><button class="api-key-icon-btn" type="button" data-reveal-key="${escapeHtml(key.id)}" aria-label="Show API key" title="Show API key">${icon('view', 17)}</button><button class="api-key-icon-btn" type="button" data-copy-key="${escapeHtml(key.id)}" aria-label="Copy API key" title="Copy API key">${icon('copy', 17)}</button></div>`
             : `<span class="muted" title="This key was created before encrypted recovery was enabled.">${key.active ? 'Unavailable (create a replacement key)' : 'Unavailable (legacy key)'}</span>`;
-          return `<tr data-api-key-row data-search="${escapeHtml(searchText)}"><td><strong>${name}</strong></td><td>${secretCell}</td><td><span class="source-status ${enabled ? 'is-enabled' : 'is-disabled'}"><span></span>${status}</span></td><td>${formatDate(key.created_at)}</td><td>${key.expires_at ? formatDate(key.expires_at) : 'Never'}</td><td>${enabled ? `<button class="action-btn delete-action" type="button" data-revoke-key="${escapeHtml(key.id)}">Revoke</button>` : '—'}</td></tr>`;
+          return `<tr data-api-key-row data-search="${escapeHtml(searchText)}"><td><strong>${name}</strong></td><td>${secretCell}</td><td><span class="source-status ${enabled ? 'is-enabled' : 'is-disabled'}"><span></span>${status}</span></td><td>${formatDate(key.created_at)}</td><td>${key.expires_at ? formatDate(key.expires_at) : 'Never'}</td><td>
+            ${!key.expired
+              ? `<div class="source-actions"><button class="action-btn toggle-action ${enabled ? 'is-on' : 'is-off'}" type="button" data-toggle-key="${escapeHtml(key.id)}" title="${enabled ? 'Disable this API key' : 'Enable this API key'}" aria-label="${enabled ? 'Disable key' : 'Enable key'}">${icon(enabled ? 'disable' : 'enabled', 16)}</button> <button class="action-btn delete-action" type="button" data-delete-key="${escapeHtml(key.id)}" title="Delete this API key" aria-label="Delete key">${icon('trash', 16)}</button></div>`
+              : '—'}
+          </td></tr>`;
         }).join('')}</tbody></table></div><p class="api-key-empty" id="api-key-no-results" hidden>No API keys match your search. Try a different name, ID, or status.</p>` : '<p class="api-key-empty">No API keys yet. Create your first key above.</p>'}
         <p class="api-key-result-count" id="api-key-result-count">Showing ${filteredKeys.length} of ${keys.length} keys</p>
       </section>`;
@@ -510,14 +517,33 @@ async function renderApiKeys(newlyCreatedKey = '', searchQuery = '') {
       });
     });
 
-    container.querySelectorAll('[data-revoke-key]').forEach((button) => {
+    container.querySelectorAll('[data-toggle-key]').forEach((button) => {
       button.addEventListener('click', async () => {
-        const key = keys.find((item) => item.id === button.dataset.revokeKey);
-        if (!key || !window.confirm(`Revoke the API key “${key.name}”? Requests using it will stop working immediately.`)) return;
+        const keyId = button.dataset.toggleKey;
+        const key = keys.find((item) => item.id === keyId);
+        if (!key) return;
+        const enable = !key.active;
         button.disabled = true;
         try {
-          await api.delete(`/api/api-keys/${encodeURIComponent(key.id)}`);
-          notify('API key revoked.');
+          await api.patch(`/api/api-keys/${encodeURIComponent(keyId)}/toggle`, { enabled: enable });
+          notify(`API key ${enable ? 'enabled' : 'disabled'}.`);
+          renderApiKeys('', searchQuery);
+        } catch (error) {
+          notify(error.message, 'error');
+          button.disabled = false;
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-delete-key]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const keyId = button.dataset.deleteKey;
+        const key = keys.find((item) => item.id === keyId);
+        if (!key || !window.confirm(`Delete the API key “${key.name}” permanently? This cannot be undone.`)) return;
+        button.disabled = true;
+        try {
+          await api.delete(`/api/api-keys/${encodeURIComponent(keyId)}`);
+          notify('API key deleted.');
           renderApiKeys('', searchQuery);
         } catch (error) {
           notify(error.message, 'error');
