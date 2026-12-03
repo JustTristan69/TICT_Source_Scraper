@@ -66,20 +66,28 @@ def verify_api_key(db: Any, key: str) -> bool:
     # Return whether a presented raw key matches an active, non-expired record.
     if not is_supported_api_key(key):
         return False
+    record = lookup_api_key(db, key)
+    return record is not None
+
+
+def lookup_api_key(db: Any, key: str) -> dict | None:
+    # Return the API key record for a presented raw key, or None if not found,
+    # inactive, or expired. The caller can read the record's name for traceability.
+    if not is_supported_api_key(key):
+        return None
     digest = hash_api_key(key)
     record = db["apiKeys"].find_one({"key_hash": digest})
     if not record or not record.get("active", True):
-        return False
+        return None
     expires_at = record.get("expires_at")
     if expires_at is not None:
         if not isinstance(expires_at, datetime):
-            return False
+            return None
         if expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
         if expires_at <= datetime.now(timezone.utc):
-            return False
-    stored_hash = str(record.get("key_hash") or "")
-    return secrets.compare_digest(digest, stored_hash)
+            return None
+    return record
 
 
 def create_api_key(db: Any, name: str) -> str:
