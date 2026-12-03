@@ -37,7 +37,7 @@ try:
     )
     from .core.cache import cache_get, cache_invalidate, cache_set
     from .core.logging_config import configure_logging, read_recent_logs
-    from .auth.api_keys import create_api_key, decrypt_api_key, encrypt_api_key, hash_api_key, verify_api_key
+    from .auth.api_keys import create_api_key, decrypt_api_key, encrypt_api_key, hash_api_key, lookup_api_key, verify_api_key
     from .review.comparator import compare_tict_record
     from .core.database import get_database, initialize_database, utc_now
     from .scraping.extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
@@ -56,7 +56,7 @@ except ImportError:  # pragma: no cover
     )
     from core.cache import cache_get, cache_invalidate, cache_set
     from core.logging_config import configure_logging, read_recent_logs
-    from auth.api_keys import create_api_key, decrypt_api_key, encrypt_api_key, hash_api_key, verify_api_key
+    from auth.api_keys import create_api_key, decrypt_api_key, encrypt_api_key, hash_api_key, lookup_api_key, verify_api_key
     from review.comparator import compare_tict_record
     from core.database import get_database, initialize_database, utc_now
     from scraping.extractor import TARGET_COLLECTIONS, RECORD_MODELS, ChangeProposalRecord, slugify, validate_tict_record, content_hash_for_record
@@ -116,24 +116,35 @@ router = APIRouter()
 
 @app.middleware("http")
 async def log_api_requests(request, call_next):
-    # Record API requests, response statuses, durations, and uncaught errors.
+    # Record API requests, response statuses, durations, and the API key used
+    # (traced by name) so every request can be attributed to a key.
     if not request.url.path.startswith("/api/"):
         return await call_next(request)
     logger = logging.getLogger("tict")
     started = time.perf_counter()
+    authorization = request.headers.get("authorization", "")
+    scheme, _, supplied_key = authorization.partition(" ")
+    key_name = "no-key"
+    if scheme.lower() == "bearer" and supplied_key.strip():
+        try:
+            record = lookup_api_key(get_database(), supplied_key.strip())
+            if record:
+                key_name = record.get("name", "unknown-key")
+        except Exception:
+            key_name = "lookup-error"
     try:
         response = await call_next(request)
     except Exception:
-        logger.exception("API request failed: %s %s", request.method, request.url.path)
+        logger.exception("API request failed: %s %s key=%s", request.method, request.url.path, key_name)
         raise
     duration_ms = (time.perf_counter() - started) * 1000
-    message = "API request: %s %s -> %s (%.1f ms)"
+    message = "API request: %s %s -> %s key=%s (%.1f ms)"
     if response.status_code >= 500:
-        logger.error(message, request.method, request.url.path, response.status_code, duration_ms)
+        logger.error(message, request.method, request.url.path, response.status_code, key_name, duration_ms)
     elif response.status_code >= 400:
-        logger.warning(message, request.method, request.url.path, response.status_code, duration_ms)
+        logger.warning(message, request.method, request.url.path, response.status_code, key_name, duration_ms)
     else:
-        logger.info(message, request.method, request.url.path, response.status_code, duration_ms)
+        logger.info(message, request.method, request.url.path, response.status_code, key_name, duration_ms)
     return response
 @app.middleware("http")
 async def require_api_key(request, call_next):

@@ -126,14 +126,43 @@ function formatError(detail) {
 /* API client                                                                 */
 /* -------------------------------------------------------------------------- */
 
+const SESSION_KEY_STORAGE = 'tict_api_key';
+const SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour
 let sessionApiKey = '';
 const loginOverlay = document.getElementById('login-overlay');
 const loginForm = document.getElementById('login-form');
 const loginError = document.getElementById('login-error');
 const appShell = document.querySelector('.app-shell');
 
-function lockApp() {
+function saveSessionKey(key) {
+  try {
+    sessionStorage.setItem(SESSION_KEY_STORAGE, JSON.stringify({ key, expiresAt: Date.now() + SESSION_TTL_MS }));
+  } catch { /* storage unavailable */ }
+}
+
+function loadSessionKey() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY_STORAGE);
+    if (!raw) return '';
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.key || typeof parsed.expiresAt !== 'number' || Date.now() >= parsed.expiresAt) {
+      sessionStorage.removeItem(SESSION_KEY_STORAGE);
+      return '';
+    }
+    return parsed.key;
+  } catch {
+    try { sessionStorage.removeItem(SESSION_KEY_STORAGE); } catch { /* ignore */ }
+    return '';
+  }
+}
+
+function clearSessionKey() {
+  try { sessionStorage.removeItem(SESSION_KEY_STORAGE); } catch { /* ignore */ }
   sessionApiKey = '';
+}
+
+function lockApp() {
+  clearSessionKey();
   appShell.style.display = 'none';
   if (loginOverlay) loginOverlay.classList.remove('hidden');
 }
@@ -168,28 +197,29 @@ const api = {
     headers.Authorization = `Bearer ${sessionApiKey}`;
     let response = await fetch(url, { ...options, headers });
     if (response.status === 401) {
-      sessionApiKey = '';
+      clearSessionKey();
       lockApp();
       const apiKey = window.prompt('The API key was rejected. Enter a valid key:') || '';
       if (!apiKey) throw new Error('A valid API key is required to load this data.');
       const valid = await validateApiKey(apiKey);
       if (!valid) {
-        sessionApiKey = '';
+        clearSessionKey();
         lockApp();
         throw new Error('The API key was rejected or revoked. Retry the request and enter a valid key.');
       }
       sessionApiKey = apiKey;
+      saveSessionKey(apiKey);
       unlockApp();
       headers.Authorization = `Bearer ${apiKey}`;
       response = await fetch(url, { ...options, headers });
       if (response.status === 401) {
-        sessionApiKey = '';
+        clearSessionKey();
         lockApp();
         throw new Error('The API key was rejected or revoked. Retry the request and enter a valid key.');
       }
     }
     if (response.status === 401) {
-      sessionApiKey = '';
+      clearSessionKey();
       lockApp();
       throw new Error('The API key was rejected or revoked. Retry the request and enter a valid key.');
     }
@@ -1566,6 +1596,7 @@ if (loginForm) {
         return;
       }
       sessionApiKey = key;
+      saveSessionKey(key);
       loginError.hidden = true;
       unlockApp();
       showPage('dashboard', true);
@@ -1578,15 +1609,9 @@ if (loginForm) {
   });
 }
 
-// Logout button: clear the key and return to the login screen.
-if (logoutButton) {
-  logoutButton.addEventListener('click', () => {
-    lockApp();
-  });
-}
-
-// Bootstrap: if no API key is stored yet, show the login overlay.
-// Otherwise unlock the app and load the dashboard.
+// Bootstrap: load any stored (non-expired) API key from session storage.
+// Session storage persists across page refreshes but expires after 1 hour.
+sessionApiKey = loadSessionKey();
 if (!sessionApiKey) {
   lockApp();
 } else {
