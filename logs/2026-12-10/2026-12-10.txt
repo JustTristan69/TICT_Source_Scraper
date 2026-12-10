@@ -1,0 +1,13 @@
+2026-12-10 11:50:49+0100 INFO tict: Application startup
+2026-12-10 11:50:49+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-10 11:50:56+0100 INFO tict.scheduler: Background scrape completed for source LLM04:2025 Data and Model Poisoning
+2026-12-10 11:50:58+0100 INFO tict.scheduler: Background scheduler stopped
+2026-12-10 11:51:17+0100 INFO tict: Application startup
+2026-12-10 11:51:17+0100 INFO tict.scheduler: Background scheduler started (poll=300s, interval=604800s)
+2026-12-10 11:51:22+0100 INFO tict.scheduler: Background scrape completed for source LLM08:2025 Vector and Embedding Weaknesses
+2026-12-10 11:51:40+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 key=env (77.4 ms)
+2026-12-10 11:51:40+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 key=env (3.9 ms)
+2026-12-10 11:51:40+0100 INFO tict: API request: GET /api/logs -> 200 key=env (14.2 ms)
+2026-12-10 11:51:58+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 key=env (4.1 ms)
+2026-12-10 11:51:58+0100 INFO tict: API request: GET /api/dashboard/stats -> 200 key=env (6.5 ms)
+2026-12-10 11:51:58+0100 INFO tict: API request: GET /api/logs -> 200 key=env (14.8 ms)
